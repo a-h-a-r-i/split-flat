@@ -537,7 +537,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               {!isMe && isFirst && activeRecipientId === 'group' && (
                 <button onClick={() => senderUser && onOpenMemberProfile?.(senderUser)}
                   className="text-[11px] font-semibold text-indigo-600 ml-9 mb-0.5 hover:underline cursor-pointer">
-                  {msg.senderName}
+                  {senderUser?.name || msg.senderName}
                 </button>
               )}
 
@@ -548,7 +548,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     {isLast ? (
                       <button onClick={(e) => { e.stopPropagation(); if (senderUser) { if (onOpenPhotoViewer) onOpenPhotoViewer(senderUser); else if (onOpenMemberProfile) onOpenMemberProfile(senderUser); } }}
                         className="w-7 h-7 rounded-full overflow-hidden border border-slate-200 cursor-pointer hover:ring-2 hover:ring-indigo-400 transition-all">
-                        <img src={getSafeAvatarUrl(msg.senderAvatar)} alt={msg.senderName} className="w-full h-full object-cover"
+                        <img src={getSafeAvatarUrl(senderUser?.avatar || msg.senderAvatar)} alt={msg.senderName} className="w-full h-full object-cover"
                           onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
                       </button>
                     ) : null}

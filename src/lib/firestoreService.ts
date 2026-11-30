@@ -1,6 +1,7 @@
 import { 
   collection, 
   doc, 
+  getDoc,
   setDoc, 
   updateDoc, 
   deleteDoc, 
@@ -9,7 +10,8 @@ import {
   orderBy,
   serverTimestamp,
   getDocs,
-  writeBatch
+  writeBatch,
+  arrayUnion
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { 
@@ -153,12 +155,23 @@ export async function sendChatMessageToDB(msg: Partial<ChatMessage>) {
   const id = msg.id || `msg-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
   const now = new Date();
 
+  // Only store a compact avatar reference (http URL or short string).
+  // Never store base64 data URIs (bloats the doc) or the default SVG.
+  let avatarToStore = '';
+  if (
+    typeof msg.senderAvatar === 'string' &&
+    msg.senderAvatar.startsWith('http') &&
+    !msg.senderAvatar.startsWith('data:')
+  ) {
+    avatarToStore = msg.senderAvatar;
+  }
+
   // Build message without undefined fields
   const newMsg: Record<string, unknown> = {
     id,
     senderId:    msg.senderId    || 'unknown',
     senderName:  msg.senderName  || 'User',
-    senderAvatar: msg.senderAvatar || '',
+    senderAvatar: avatarToStore,
     recipientId: msg.recipientId || 'group',
     text:        msg.text        || '',
     timestamp:   msg.timestamp   || now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -200,7 +213,8 @@ export async function markMessagesSeenInDB(messageIds: string[], userId: string)
   const batch = writeBatch(db);
   for (const id of messageIds) {
     const ref = doc(db, CHATS_COLLECTION, id);
-    batch.update(ref, { seenBy: [...new Set([userId])] });
+    // Use arrayUnion so we append userId without wiping other viewers
+    batch.update(ref, { seenBy: arrayUnion(userId) });
   }
   await batch.commit().catch((err) => console.error('Mark seen DB error:', err));
 }
@@ -268,8 +282,42 @@ export async function saveSettlementToDB(settlement: SettlementRecord) {
 }
 
 // Users
-export async function saveUserToDB(user: User) {
-  const clean = Object.fromEntries(
+
+/**
+ * Fetch a single user document by ID directly from Firestore.
+ * Returns null if the document doesn't exist yet.
+ */
+export async function getUserFromDB(userId: string): Promise<User | null> {
+  try {
+    const snap = await getDoc(doc(db, USERS_COLLECTION, userId));
+    if (snap.exists()) return { ...(snap.data() as User), id: snap.id };
+  } catch (err) {
+    console.error('getUserFromDB error:', err);
+  }
+  return null;
+}
+
+/**
+ * Find a user by email across the users collection.
+ * Used on login when the local users[] array hasn't populated yet.
+ */
+export async function getUserByEmailFromDB(email: string): Promise<User | null> {
+  try {
+    const snap = await getDocs(collection(db, USERS_COLLECTION));
+    const normalized = email.trim().toLowerCase();
+    for (const d of snap.docs) {
+      const u = d.data() as User;
+      if (u.email?.toLowerCase() === normalized) {
+        return { ...u, id: d.id };
+      }
+    }
+  } catch (err) {
+    console.error('getUserByEmailFromDB error:', err);
+  }
+  return null;
+}
+
+export async function saveUserToDB(user: User) {  const clean = Object.fromEntries(
     Object.entries(user).filter(([, v]) => v !== undefined)
   );
   await setDoc(doc(db, USERS_COLLECTION, user.id), clean);

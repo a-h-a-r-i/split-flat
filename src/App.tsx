@@ -89,7 +89,8 @@ import {
   saveNotificationToDB,
   saveFlatToDB,
   updateFlatInDB,
-  addMemberEmailToFlat
+  addMemberEmailToFlat,
+  getUserByEmailFromDB
 } from './lib/firestoreService';
 import { TopAppBar } from './components/TopAppBar';
 import { TopRoomBalanceBar } from './components/TopRoomBalanceBar';
@@ -269,12 +270,28 @@ function AppInner() {
     const unsubUsers = subscribeToUsers((freshUsers) => {
       const latestId = activeUserIdRef.current || getStoredAuthUserId();
       setUsers((prevUsers) => {
+        // Deduplicate by email — past duplicate provisioning created multiple
+        // docs for the same person. Keep the FIRST doc (deterministic order)
+        // so every device resolves the same canonical user ID.
+        const seenEmails = new Set<string>();
+        const dedupedFresh = freshUsers.filter((u) => {
+          const key = (u.email || '').toLowerCase().trim();
+          if (!key || seenEmails.has(key)) return false;
+          seenEmails.add(key);
+          return true;
+        });
+
         // Keep locally-added users whose Firestore write may still be in flight
-        const freshIds = new Set(freshUsers.map((u) => u.id));
+        const freshIds = new Set(dedupedFresh.map((u) => u.id));
+        const freshEmails = new Set(dedupedFresh.map((u) => (u.email || '').toLowerCase()));
         const pendingLocal = prevUsers.filter(
-          (u) => !freshIds.has(u.id) && u.status === 'active'
+          (u) =>
+            !freshIds.has(u.id) &&
+            u.status === 'active' &&
+            // Don't keep a local duplicate if a doc with the same email arrived
+            !freshEmails.has((u.email || '').toLowerCase())
         );
-        const merged = [...freshUsers, ...pendingLocal];
+        const merged = [...dedupedFresh, ...pendingLocal];
         return merged
           .filter((u) => u.status !== 'removed') // exclude permanently removed members
           .map((u) => {
@@ -285,6 +302,21 @@ function AppInner() {
             const pending = isCurrentU ? pendingProfileRef.current : null;
             return { ...u, ...(pending || {}), isCurrentUser: isCurrentU };
           });
+      });
+      // Also update senderName/senderAvatar on existing messages in local state
+      // so other users see the latest name/avatar without refreshing.
+      setMessages((prevMsgs) => {
+        const userMap = new Map(freshUsers.map((u) => [u.id, u]));
+        return prevMsgs.map((m) => {
+          const sender = userMap.get(m.senderId);
+          if (!sender) return m;
+          const updatedName   = sender.name   || m.senderName;
+          const updatedAvatar = (sender.avatar && sender.avatar.startsWith('http'))
+            ? sender.avatar
+            : m.senderAvatar;
+          if (updatedName === m.senderName && updatedAvatar === m.senderAvatar) return m;
+          return { ...m, senderName: updatedName, senderAvatar: updatedAvatar };
+        });
       });
     });
 
@@ -459,19 +491,47 @@ function AppInner() {
             status: 'active',
           };
         } else {
-          // Provision member user for this flat
+          // Provision member user for this flat.
+          // First try to fetch from Firestore in background — if the user
+          // already has a saved profile (name, avatar) we want to use that
+          // instead of re-creating from the email prefix.
           const isCreator = targetFlat?.createdByEmail?.toLowerCase() === normalizedEmail;
+          const fallbackName = normalizedEmail.split('@')[0];
+          const tempId = `u${Date.now()}`;
           const newU: User = {
-            id: `u${Date.now()}`,
-            name: normalizedEmail.split('@')[0],
+            id: tempId,
+            name: fallbackName,
             email: normalizedEmail,
             role: isCreator ? 'host' : 'member',
-            avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(normalizedEmail.split('@')[0])}&background=0f172a&color=fff&size=150`,
+            avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(fallbackName)}&background=0f172a&color=fff&size=150`,
             isCurrentUser: true,
             status: 'active',
           };
           setUsers((prev) => prev.map((u) => ({ ...u, isCurrentUser: false })).concat(newU));
-          saveUserToDB(newU).catch((err) => console.error('Save user DB error:', err));
+
+          // Async: fetch the real profile from Firestore and update if found
+          getUserByEmailFromDB(normalizedEmail).then((dbUser) => {
+            if (dbUser) {
+              // Replace the temp user with the real saved profile
+              activeUserIdRef.current = dbUser.id;
+              setStoredAuthSession(dbUser.id, dbUser.email);
+              setUsers((prev) =>
+                prev
+                  .filter((u) => u.id !== tempId)
+                  .map((u) => ({ ...u, isCurrentUser: u.id === dbUser.id }))
+                  .concat(dbUser.id === tempId || !prev.find(u => u.id === dbUser.id)
+                    ? [{ ...dbUser, isCurrentUser: true }]
+                    : []
+                  )
+              );
+            } else {
+              // No existing doc — save the new user
+              saveUserToDB(newU).catch((err) => console.error('Save user DB error:', err));
+            }
+          }).catch(() => {
+            saveUserToDB(newU).catch((err) => console.error('Save user DB error:', err));
+          });
+
           matchedUser = newU;
         }
       } else {
