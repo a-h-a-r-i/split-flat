@@ -80,22 +80,52 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Sync state when modal opens or viewing user changes
+  // Sync state only when the modal first opens or the viewed user changes.
+  // Do NOT re-run just because currentUser's presence fields (isOnline, lastSeen)
+  // updated — that would reset the edit form mid-edit.
+  const prevIsOpenRef = useRef(false);
   useEffect(() => {
-    if (isOpen) {
+    const justOpened = isOpen && !prevIsOpenRef.current;
+    prevIsOpenRef.current = isOpen;
+
+    if (justOpened) {
       const target = initialViewingUser || currentUser;
       setActiveUserToDisplay(target);
       setName(target.name);
       setEmail(target.email);
       setPhone(target.phone || '');
       setUpiId(target.upiId || '');
-      setAvatar(target.avatar || DEFAULT_AVATAR_SVG);
+      // Don't store the default SVG as the avatar value — use empty string
+      // so we know the user hasn't actively chosen a photo.
+      setAvatar(target.avatar && !target.avatar.startsWith('data:image/svg') ? target.avatar : '');
+      setBio(target.bio || '');
+      setIsEditing(false);
+      setShowAvatarPicker(false);
+      setIsAddingMember(false);
+    } else if (isOpen && initialViewingUser && initialViewingUser.id !== activeUserToDisplay.id) {
+      // Switched to viewing a different user while modal is already open
+      const target = initialViewingUser;
+      setActiveUserToDisplay(target);
+      setName(target.name);
+      setEmail(target.email);
+      setPhone(target.phone || '');
+      setUpiId(target.upiId || '');
+      setAvatar(target.avatar && !target.avatar.startsWith('data:image/svg') ? target.avatar : '');
       setBio(target.bio || '');
       setIsEditing(false);
       setShowAvatarPicker(false);
       setIsAddingMember(false);
     }
-  }, [isOpen, initialViewingUser, currentUser]);
+  }, [isOpen, initialViewingUser]);
+
+  // When not editing, keep the displayed user card in sync with fresh data
+  // from Firestore (e.g. after another device updates the profile).
+  useEffect(() => {
+    if (!isOpen || isEditing) return;
+    if (!initialViewingUser && activeUserToDisplay.id === currentUser.id) {
+      setActiveUserToDisplay(currentUser);
+    }
+  }, [currentUser, isOpen, isEditing]);
 
   if (!isOpen) return null;
 
@@ -156,13 +186,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
+    // Only include avatar if the user has a real photo (not the default SVG placeholder)
+    const cleanAvatar = avatar.trim();
+    const avatarToSave = cleanAvatar && !cleanAvatar.startsWith('data:image/svg')
+      ? cleanAvatar
+      : (activeUserToDisplay.avatar && !activeUserToDisplay.avatar.startsWith('data:image/svg')
+          ? activeUserToDisplay.avatar
+          : undefined);
+
     const updatedData: Partial<User> = {
       name: name.trim(),
       email: email.trim(),
       phone: phone.trim() || undefined,
       upiId: upiId.trim() || undefined,
-      avatar: avatar.trim(),
       bio: bio.trim() || undefined,
+      ...(avatarToSave !== undefined ? { avatar: avatarToSave } : {}),
     };
 
     onUpdateProfile(updatedData);
@@ -296,7 +334,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     title={isEditing ? 'Change Profile Picture' : `Click to view ${activeUserToDisplay.name}'s Photo`}
                   >
                     <img 
-                      src={isEditing ? avatar : activeUserToDisplay.avatar} 
+                      src={getSafeAvatarUrl(isEditing ? (avatar || activeUserToDisplay.avatar) : activeUserToDisplay.avatar)} 
                       alt={activeUserToDisplay.name} 
                       className="w-full h-full object-cover"
                       onError={(e) => {

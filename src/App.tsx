@@ -277,10 +277,14 @@ function AppInner() {
         const merged = [...freshUsers, ...pendingLocal];
         return merged
           .filter((u) => u.status !== 'removed') // exclude permanently removed members
-          .map((u) => ({
-            ...u,
-            isCurrentUser: latestId ? u.id === latestId : false,
-          }));
+          .map((u) => {
+            const isCurrentU = latestId ? u.id === latestId : false;
+            // If this is the current user and we have a pending profile edit
+            // that hasn't been confirmed by Firestore yet, overlay it so the
+            // subscription snapshot doesn't roll back the local change.
+            const pending = isCurrentU ? pendingProfileRef.current : null;
+            return { ...u, ...(pending || {}), isCurrentUser: isCurrentU };
+          });
       });
     });
 
@@ -357,17 +361,51 @@ function AppInner() {
     );
   };
 
+  // Track locally-pending profile edits for the current user so a Firestore
+  // presence snapshot doesn't overwrite them before the updateDoc lands.
+  const pendingProfileRef = useRef<Partial<User> | null>(null);
+
   const handleUpdateUser = (updatedData: Partial<User>) => {
+    if (!currentUser?.id) return;
+
+    // 1. Apply immediately in local state
     setUsers((prev) =>
       prev.map((u) =>
         u.id === currentUser.id ? ({ ...u, ...updatedData } as User) : u
       )
     );
-    if (currentUser.id) {
-      updateUserInDB(currentUser.id, updatedData).catch((err) =>
-        console.error('Update user DB error:', err)
+
+    // 2. If name or avatar changed, update senderName/senderAvatar on
+    //    this user's sent messages in local state so chats reflect instantly.
+    if (updatedData.name !== undefined || updatedData.avatar !== undefined) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.senderId === currentUser.id
+            ? {
+                ...m,
+                ...(updatedData.name   !== undefined ? { senderName:   updatedData.name   } : {}),
+                ...(updatedData.avatar !== undefined ? { senderAvatar: updatedData.avatar } : {}),
+              }
+            : m
+        )
       );
     }
+
+    // 3. Store as pending so subscription merges don't wipe it before DB ack
+    pendingProfileRef.current = { ...(pendingProfileRef.current || {}), ...updatedData };
+
+    // 4. Build full user record and do a full setDoc (not just updateDoc patch)
+    //    so all fields — including name and avatar — are always in sync.
+    const updatedUser: User = { ...currentUser, ...updatedData };
+    saveUserToDB(updatedUser)
+      .then(() => {
+        // DB confirmed — clear the pending buffer
+        pendingProfileRef.current = null;
+      })
+      .catch((err) => {
+        console.error('Save user profile DB error:', err);
+        // Keep pending so the next merge attempt still wins
+      });
   };
 
   // Sign In with email logic - checks which flat(s) the email belongs to
