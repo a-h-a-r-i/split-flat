@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { User, ChatMessage, UserRole, DebtTransfer } from '../types';
 import { formatExactCurrency } from '../utils/calculations';
+import { getSafeAvatarUrl, DEFAULT_AVATAR_SVG } from './UserAvatar';
 
 interface ChatsViewProps {
   users: User[];
@@ -387,8 +388,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               className={`w-full px-4 py-3 flex items-center gap-3 text-left cursor-pointer border-l-[3px] transition-colors ${isActive ? 'bg-slate-100 border-indigo-600' : 'hover:bg-slate-50 border-transparent'}`}>
               <div className="relative shrink-0" onClick={(e) => { e.stopPropagation(); if (onOpenPhotoViewer) onOpenPhotoViewer(user); else if (onOpenMemberProfile) onOpenMemberProfile(user); }}>
                 <div className="w-11 h-11 rounded-full overflow-hidden border border-slate-200 cursor-pointer">
-                  <img src={user.avatar} alt={user.name} className="w-full h-full object-cover"
-                    onError={(e) => { (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'; }} />
+                  <img src={getSafeAvatarUrl(user.avatar)} alt={user.name} className="w-full h-full object-cover"
+                    onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
                 </div>
                 <span className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white ${isTrulyOnline(user) ? 'bg-emerald-500' : 'bg-slate-300'}`} />
               </div>
@@ -442,8 +443,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           {activeRecipientId === 'group'
             ? <div className="w-9 h-9 rounded-full bg-slate-800 text-white flex items-center justify-center"><Users className="w-4 h-4" /></div>
             : <div className="w-9 h-9 rounded-full overflow-hidden border border-slate-200">
-                <img src={activeChatUser?.avatar} alt={activeChatUser?.name} className="w-full h-full object-cover"
-                  onError={(e) => { (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'; }} />
+                <img src={getSafeAvatarUrl(activeChatUser?.avatar)} alt={activeChatUser?.name} className="w-full h-full object-cover"
+                  onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
               </div>}
           {activeRecipientId !== 'group' && (
             <span className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white ${activeChatUser && isTrulyOnline(activeChatUser) ? 'bg-emerald-500' : 'bg-slate-300'}`} />
@@ -547,8 +548,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     {isLast ? (
                       <button onClick={(e) => { e.stopPropagation(); if (senderUser) { if (onOpenPhotoViewer) onOpenPhotoViewer(senderUser); else if (onOpenMemberProfile) onOpenMemberProfile(senderUser); } }}
                         className="w-7 h-7 rounded-full overflow-hidden border border-slate-200 cursor-pointer hover:ring-2 hover:ring-indigo-400 transition-all">
-                        <img src={msg.senderAvatar || ''} alt={msg.senderName} className="w-full h-full object-cover"
-                          onError={(e) => { (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'; }} />
+                        <img src={getSafeAvatarUrl(msg.senderAvatar)} alt={msg.senderName} className="w-full h-full object-cover"
+                          onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
                       </button>
                     ) : null}
                   </div>
@@ -639,8 +640,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         {whoIsTyping && (
           <div className="flex items-end gap-1.5 mt-3 animate-fadeIn">
             <div className="w-7 h-7 rounded-full overflow-hidden border border-slate-200 shrink-0">
-              <img src={whoIsTyping.avatar} alt={whoIsTyping.name} className="w-full h-full object-cover"
-                onError={(e) => { (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'; }} />
+              <img src={getSafeAvatarUrl(whoIsTyping.avatar)} alt={whoIsTyping.name} className="w-full h-full object-cover"
+                onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
             </div>
             <div className="bg-white border border-slate-100 rounded-2xl rounded-tl-sm px-4 py-3 shadow-sm flex items-center gap-1">
               <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce [animation-delay:-0.3s]" />

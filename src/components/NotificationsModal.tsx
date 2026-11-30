@@ -9,6 +9,7 @@ interface NotificationsModalProps {
   onClose: () => void;
   notifications: AppNotification[];
   onMarkAllAsRead: () => void;
+  onClearAll?: () => void;
   onSelectNotification?: (notif: AppNotification) => void;
   onApproveDeposit?: (depositId: string) => void;
   onRejectDeposit?: (depositId: string) => void;
@@ -16,7 +17,7 @@ interface NotificationsModalProps {
 }
 
 export const NotificationsModal: React.FC<NotificationsModalProps> = ({
-  isOpen, onClose, notifications, onMarkAllAsRead, onSelectNotification,
+  isOpen, onClose, notifications, onMarkAllAsRead, onClearAll, onSelectNotification,
   onApproveDeposit, onRejectDeposit, pendingDeposits = [],
 }) => {
   if (!isOpen) return null;
@@ -60,6 +61,14 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                 className="text-[11px] font-mono text-slate-700 hover:text-slate-900 font-semibold px-2 py-1 cursor-pointer"
               >
                 Mark Read
+              </button>
+            )}
+            {notifications.length > 0 && onClearAll && (
+              <button
+                onClick={onClearAll}
+                className="text-[11px] font-mono text-rose-600 hover:text-rose-800 font-semibold px-2 py-1 cursor-pointer"
+              >
+                Clear All
               </button>
             )}
             <button 

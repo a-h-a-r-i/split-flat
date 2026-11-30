@@ -19,6 +19,7 @@ import {
 import { Expense, User } from '../types';
 import { formatCurrency, formatExactCurrency } from '../utils/calculations';
 import { CategoryIcon } from './CategoryIcon';
+import { getSafeAvatarUrl, DEFAULT_AVATAR_SVG } from './UserAvatar';
 
 interface ExpenseDetailModalProps {
   expense: Expense;
@@ -168,7 +169,8 @@ export const ExpenseDetailModal: React.FC<ExpenseDetailModalProps> = ({
                 ) : (
                   <>
                     <div className="w-5 h-5 rounded-full overflow-hidden border border-slate-300">
-                      <img src={payer?.avatar} alt={payer?.name} className="w-full h-full object-cover" />
+                      <img src={getSafeAvatarUrl(payer?.avatar)} alt={payer?.name} className="w-full h-full object-cover"
+                        onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
                     </div>
                     <span className="font-bold text-slate-900">{expense.paidByName || 'Member'}</span>
                   </>
@@ -212,7 +214,8 @@ export const ExpenseDetailModal: React.FC<ExpenseDetailModalProps> = ({
                   <div key={share.userId} className="p-3 flex items-center justify-between text-[13px]">
                     <div className="flex items-center gap-2.5">
                       <div className="w-6 h-6 rounded-full overflow-hidden border border-slate-300">
-                        <img src={user?.avatar} alt={user?.name} className="w-full h-full object-cover" />
+                        <img src={getSafeAvatarUrl(user?.avatar)} alt={user?.name || 'Member'} className="w-full h-full object-cover"
+                          onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
                       </div>
                       <span className="font-semibold text-slate-800">
                         {user?.name || 'Roommate'}

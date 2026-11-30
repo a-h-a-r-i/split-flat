@@ -58,22 +58,18 @@ export async function seedInitialFirestoreData() {
 export function subscribeToFlats(onUpdate: (flats: FlatGroup[]) => void) {
   const q = collection(db, FLATS_COLLECTION);
   return onSnapshot(q, (snapshot) => {
-    if (!snapshot.empty) {
-      const list: FlatGroup[] = [];
-      snapshot.forEach((d) => list.push({ ...(d.data() as FlatGroup), id: d.id }));
-      onUpdate(list);
-    }
+    const list: FlatGroup[] = [];
+    snapshot.forEach((d) => list.push({ ...(d.data() as FlatGroup), id: d.id }));
+    onUpdate(list);
   }, (err) => console.error('Flats sub error:', err));
 }
 
 export function subscribeToUsers(onUpdate: (users: User[]) => void) {
   const q = collection(db, USERS_COLLECTION);
   return onSnapshot(q, (snapshot) => {
-    if (!snapshot.empty) {
-      const list: User[] = [];
-      snapshot.forEach((d) => list.push({ ...(d.data() as User), id: d.id }));
-      onUpdate(list);
-    }
+    const list: User[] = [];
+    snapshot.forEach((d) => list.push({ ...(d.data() as User), id: d.id }));
+    onUpdate(list);
   }, (err) => console.error('Users sub error:', err));
 }
 

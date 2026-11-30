@@ -252,8 +252,8 @@ function AppInner() {
     const storedId = getStoredAuthUserId();
 
     const unsubFlats = subscribeToFlats((freshFlats) => {
+      setFlats(freshFlats);
       if (freshFlats.length > 0) {
-        setFlats(freshFlats);
         // If no activeFlatId set yet, use the first flat for this user
         setActiveFlatId((prev) => {
           if (prev) return prev;
@@ -267,41 +267,45 @@ function AppInner() {
     });
 
     const unsubUsers = subscribeToUsers((freshUsers) => {
-      if (freshUsers.length > 0) {
-        const latestId = activeUserIdRef.current || getStoredAuthUserId();
-        setUsers(
-          freshUsers
-            .filter((u) => u.status !== 'removed') // exclude permanently removed members
-            .map((u) => ({
-              ...u,
-              isCurrentUser: latestId ? u.id === latestId : false,
-            }))
+      const latestId = activeUserIdRef.current || getStoredAuthUserId();
+      setUsers((prevUsers) => {
+        // Keep locally-added users whose Firestore write may still be in flight
+        const freshIds = new Set(freshUsers.map((u) => u.id));
+        const pendingLocal = prevUsers.filter(
+          (u) => !freshIds.has(u.id) && u.status === 'active'
         );
-      }
+        const merged = [...freshUsers, ...pendingLocal];
+        return merged
+          .filter((u) => u.status !== 'removed') // exclude permanently removed members
+          .map((u) => ({
+            ...u,
+            isCurrentUser: latestId ? u.id === latestId : false,
+          }));
+      });
     });
 
     const unsubExpenses = subscribeToExpenses((freshExpenses) => {
-      if (freshExpenses.length > 0) setExpenses(freshExpenses);
+      setExpenses(freshExpenses);
     });
 
     const unsubDeposits = subscribeToDeposits((freshDeposits) => {
-      if (freshDeposits.length > 0) setDeposits(freshDeposits);
+      setDeposits(freshDeposits);
     });
 
     const unsubBills = subscribeToBills((freshBills) => {
-      if (freshBills.length > 0) setBills(freshBills);
+      setBills(freshBills);
     });
 
     const unsubSettlements = subscribeToSettlements((freshSettlements) => {
-      if (freshSettlements.length > 0) setSettlements(freshSettlements);
+      setSettlements(freshSettlements);
     });
 
     const unsubNotifs = subscribeToNotifications((freshNotifs) => {
-      if (freshNotifs.length > 0) setNotifications(freshNotifs);
+      setNotifications(freshNotifs);
     });
 
     const unsubInvites = subscribeToInvites((freshInvites) => {
-      if (freshInvites.length > 0) setInvites(freshInvites);
+      setInvites(freshInvites);
     });
 
     const unsubChats = subscribeToChatMessages((freshChats) => {
@@ -408,11 +412,11 @@ function AppInner() {
         if (matchedInvite) {
           handleAcceptInvite(matchedInvite);
           matchedUser = {
-            id: `u${users.length + 1}`,
+            id: `u${Date.now()}`,
             name: matchedInvite.name,
             email: matchedInvite.email,
             role: matchedInvite.role,
-            avatar: `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80`,
+            avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(matchedInvite.name)}&background=f1f5f9&color=334155&size=150`,
             isCurrentUser: true,
             status: 'active',
           };
@@ -511,9 +515,12 @@ function AppInner() {
       status: 'active',
     };
 
-    // Update local state first so currentUser + activeFlat resolve immediately
-    setFlats([newFlat]);
-    setUsers([newHostUser]);
+    // Update local state — add new user without wiping existing ones
+    setFlats((prev) => [...prev.filter((f) => f.id !== flatId), newFlat]);
+    setUsers((prev) => [
+      ...prev.map((u) => ({ ...u, isCurrentUser: false })),
+      newHostUser,
+    ]);
     setActiveFlatId(flatId);
     try { localStorage.setItem('equityhub_active_flat', flatId); } catch {}
     activeUserIdRef.current = userId;
@@ -650,11 +657,11 @@ function AppInner() {
     }
 
     const newUser: User = {
-      id: `u${users.length + 1}`,
+      id: `u${Date.now()}`,
       name: invite.name,
       email: invite.email,
       role: invite.role,
-      avatar: `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80`,
+      avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(invite.name)}&background=f1f5f9&color=334155&size=150`,
       isCurrentUser: true,
       status: 'active',
     };
@@ -679,13 +686,19 @@ function AppInner() {
   };
 
   const handleAddUser = (userData: Partial<User>) => {
+    const userId = `u${Date.now()}`;
+    const memberName = userData.name || 'New Roommate';
+    const memberEmail = userData.email || `member-${Date.now()}@flat.local`;
     const newUser: User = {
-      id: `u${users.length + 1}`,
-      name: userData.name || 'New Roommate',
-      email: userData.email || `member${users.length + 1}@flat402.local`,
-      phone: userData.phone || '+91 98765 00000',
+      id: userId,
+      name: memberName,
+      email: memberEmail,
+      phone: userData.phone || undefined,
       upiId: userData.upiId,
-      avatar: userData.avatar || `https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80`,
+      // Use ui-avatars for a clean, name-based default — no random person photos
+      avatar: userData.avatar && !userData.avatar.includes('unsplash.com')
+        ? userData.avatar
+        : `https://ui-avatars.com/api/?name=${encodeURIComponent(memberName)}&background=f1f5f9&color=334155&size=150`,
       role: userData.role || 'member',
       isCurrentUser: false,
       status: 'active',
@@ -693,6 +706,25 @@ function AppInner() {
 
     setUsers((prev) => [...prev, newUser]);
     saveUserToDB(newUser).catch((err) => console.error('Save user DB error:', err));
+
+    // Also append this member's email to the active flat's memberEmails
+    if (activeFlat && memberEmail && !/\.local$/.test(memberEmail)) {
+      addMemberEmailToFlat(activeFlat.id, memberEmail, activeFlat.memberEmails).catch((err) =>
+        console.error('Add member email to flat error:', err)
+      );
+      setFlats((prev) =>
+        prev.map((f) => {
+          if (f.id === activeFlat.id) {
+            const list = f.memberEmails || [];
+            const normalized = memberEmail.trim().toLowerCase();
+            if (!list.map((e) => e.toLowerCase()).includes(normalized)) {
+              return { ...f, memberEmails: [...list, normalized] };
+            }
+          }
+          return f;
+        })
+      );
+    }
   };
 
   const handleUpdateUserRole = (userId: string, newRole: UserRole) => {
@@ -719,16 +751,19 @@ function AppInner() {
     if (!target) return;
     // Remove from local state immediately
     setUsers((prev) => prev.filter((u) => u.id !== userId));
-    // Remove email from flat's memberEmails in Firestore
+    // Remove email from flat's memberEmails + add to removedMemberEmails blocklist
     if (activeFlat) {
       const updatedEmails = (activeFlat.memberEmails || []).filter(
         (e: string) => e.toLowerCase() !== target.email.toLowerCase()
       );
-      updateFlatInDB(activeFlat.id, { memberEmails: updatedEmails }).catch((err) =>
+      const removedEmails = [...(activeFlat.removedMemberEmails || []), target.email.toLowerCase()];
+      updateFlatInDB(activeFlat.id, { memberEmails: updatedEmails, removedMemberEmails: removedEmails }).catch((err) =>
         console.error('Remove member from flat error:', err)
       );
       setFlats((prev) =>
-        prev.map((f) => f.id === activeFlat.id ? { ...f, memberEmails: updatedEmails } : f)
+        prev.map((f) => f.id === activeFlat.id
+          ? { ...f, memberEmails: updatedEmails, removedMemberEmails: removedEmails }
+          : f)
       );
     }
     // Permanently delete the user document from Firestore
@@ -1562,6 +1597,7 @@ function AppInner() {
         onMarkAllAsRead={() => {
           setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
         }}
+        onClearAll={() => setNotifications([])}
         pendingDeposits={deposits
           .filter((d) => d.status === 'pending_approval')
           .map((d) => ({ id: d.id, userName: d.userName, amount: d.amount, paymentMethod: d.paymentMethod }))}

@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { User, UserRole } from '../types';
 import { NavTab } from './BottomNavBar';
+import { getSafeAvatarUrl, DEFAULT_AVATAR_SVG } from './UserAvatar';
 
 interface TopAppBarProps {
   currentUser: User;
@@ -121,8 +122,8 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
             className="hidden lg:flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 cursor-pointer group transition-all">
             <div className="w-6 h-6 rounded-full overflow-hidden border border-slate-300 shrink-0"
               onClick={(e) => { if (onOpenProfilePhoto) { e.stopPropagation(); onOpenProfilePhoto(); } }}>
-              <img src={currentUser.avatar} alt={currentUser.name} className="w-full h-full object-cover"
-                onError={(e) => { (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'; }} />
+              <img src={getSafeAvatarUrl(currentUser.avatar)} alt={currentUser.name} className="w-full h-full object-cover"
+                onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
             </div>
             <span className="text-[12px] font-semibold text-slate-800 max-w-[100px] truncate">{currentUser.name}</span>
             {roleTag(currentUser.role)}
@@ -134,8 +135,8 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
             className="lg:hidden flex items-center gap-1 pl-0.5 pr-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 cursor-pointer active:scale-95">
             <div className="w-7 h-7 rounded-full overflow-hidden border border-slate-300 shrink-0"
               onClick={(e) => { if (onOpenProfilePhoto) { e.stopPropagation(); onOpenProfilePhoto(); } }}>
-              <img src={currentUser.avatar} alt={currentUser.name} className="w-full h-full object-cover"
-                onError={(e) => { (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'; }} />
+              <img src={getSafeAvatarUrl(currentUser.avatar)} alt={currentUser.name} className="w-full h-full object-cover"
+                onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
             </div>
             <span className="text-[11px] font-semibold text-slate-800 max-w-[60px] truncate">{currentUser.name.split(' ')[0]}</span>
           </button>

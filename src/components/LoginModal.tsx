@@ -12,6 +12,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { User, MemberInvite } from '../types';
+import { getSafeAvatarUrl, DEFAULT_AVATAR_SVG } from './UserAvatar';
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -171,7 +172,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className="w-8 h-8 rounded-xl overflow-hidden border border-slate-200 shrink-0">
-                        <img src={u.avatar} alt={u.name} className="w-full h-full object-cover" />
+                        <img src={getSafeAvatarUrl(u.avatar)} alt={u.name} className="w-full h-full object-cover"
+                          onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">

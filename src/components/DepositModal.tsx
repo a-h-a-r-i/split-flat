@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { User, RoomDeposit } from '../types';
 import { CURRENT_DATE_STRING } from '../utils/calculations';
+import { getSafeAvatarUrl, DEFAULT_AVATAR_SVG } from './UserAvatar';
 
 interface DepositModalProps {
   isOpen: boolean;
@@ -195,7 +196,8 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                       }`}
                     >
                       <div className="w-7 h-7 rounded-full overflow-hidden border border-slate-300 shrink-0">
-                        <img src={u.avatar} alt={u.name} className="w-full h-full object-cover" />
+                        <img src={getSafeAvatarUrl(u.avatar)} alt={u.name} className="w-full h-full object-cover"
+                          onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
                       </div>
                       <div className="min-w-0">
                         <p className={`text-[12px] font-bold truncate ${isSelected ? 'text-white' : 'text-slate-900'}`}>
@@ -213,7 +215,8 @@ export const DepositModal: React.FC<DepositModalProps> = ({
               <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200">
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-full overflow-hidden border border-slate-300 shrink-0">
-                    <img src={currentUser.avatar} alt={currentUser.name} className="w-full h-full object-cover" />
+                    <img src={getSafeAvatarUrl(currentUser.avatar)} alt={currentUser.name} className="w-full h-full object-cover"
+                      onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
                   </div>
                   <div>
                     <h4 className="text-[13px] font-bold text-slate-900">{currentUser.name} (You)</h4>

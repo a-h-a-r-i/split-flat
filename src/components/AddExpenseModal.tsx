@@ -1,24 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
-  X, 
-  DollarSign, 
-  Calendar, 
-  Tag, 
-  User as UserIcon, 
-  Check, 
-  Users, 
-  AlertCircle,
-  FileText,
-  Lock,
-  Building,
-  Crown,
-  Shield,
-  Clock
+  X, DollarSign, Calendar, Tag, User as UserIcon, Check, Users, AlertCircle,
+  FileText, Lock, Building, Crown, Shield, Clock, Camera, Image as ImageIcon,
+  Loader, Trash2
 } from 'lucide-react';
 import { Expense, User, SplitType, SplitShare, CategoryType } from '../types';
 import { ROOM_FUND_ID, ROOM_FUND_NAME } from '../data/initialData';
 import { CURRENT_DATE_STRING } from '../utils/calculations';
 import { CategoryIcon } from './CategoryIcon';
+import { uploadImageToCloudinary, fileToDataUrl } from '../utils/cloudinary';
+import { getSafeAvatarUrl, DEFAULT_AVATAR_SVG } from './UserAvatar';
 
 interface AddExpenseModalProps {
   isOpen: boolean;
@@ -60,6 +51,11 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   const [splitType, setSplitType] = useState<SplitType>('equal');
   const [date, setDate] = useState(CURRENT_DATE_STRING);
   const [notes, setNotes] = useState('');
+  const [billImageUrl, setBillImageUrl] = useState('');
+  const [billUploading, setBillUploading] = useState(false);
+  const [billUploadPct, setBillUploadPct] = useState(0);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>(users.map((u) => u.id));
   const [customShares, setCustomShares] = useState<Record<string, string>>({});
 
@@ -87,6 +83,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       setSplitType('equal');
       setDate(CURRENT_DATE_STRING);
       setNotes('');
+      setBillImageUrl('');
       setSelectedUserIds(users.map((u) => u.id));
       setCustomShares({});
     }
@@ -151,6 +148,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       splitShares: finalSplitShares,
       date,
       notes: notes.trim() || undefined,
+      billImageUrl: billImageUrl || undefined,
       isReimbursementRequest: isReimbursement,
       reimbursementStatus: isReimbursement ? 'pending' : undefined,
       proofNote: isReimbursement ? notes.trim() : undefined,
@@ -388,7 +386,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                         {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                       </div>
                       <div className="w-7 h-7 rounded-full overflow-hidden border border-slate-300">
-                        <img src={u.avatar} alt={u.name} className="w-full h-full object-cover" />
+                        <img src={getSafeAvatarUrl(u.avatar)} alt={u.name} className="w-full h-full object-cover"
+                          onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
                       </div>
                       <span className="text-[13px] font-semibold text-slate-800">
                         {u.name} {u.id === currentUser.id && '(You)'}
@@ -478,6 +477,76 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                 className="w-full bg-slate-50 border border-slate-200 focus:border-slate-800 focus:bg-white rounded-xl px-3 py-2 text-slate-900 text-[13px] outline-none"
               />
             </div>
+          </div>
+
+          {/* Bill Photo Upload */}
+          <div>
+            <label className="block text-[11px] font-mono uppercase text-slate-500 font-semibold mb-2">
+              Bill / Receipt Photo (optional)
+            </label>
+            {/* Hidden file inputs */}
+            <input ref={galleryInputRef} type="file" accept="image/*" className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0]; if (!file) return;
+                setBillUploading(true); setBillUploadPct(0);
+                try {
+                  const url = await uploadImageToCloudinary(file, setBillUploadPct);
+                  setBillImageUrl(url);
+                } catch {
+                  const url = await fileToDataUrl(file);
+                  setBillImageUrl(url);
+                } finally { setBillUploading(false); setBillUploadPct(0); if (galleryInputRef.current) galleryInputRef.current.value = ''; }
+              }} />
+            <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0]; if (!file) return;
+                setBillUploading(true); setBillUploadPct(0);
+                try {
+                  const url = await uploadImageToCloudinary(file, setBillUploadPct);
+                  setBillImageUrl(url);
+                } catch {
+                  const url = await fileToDataUrl(file);
+                  setBillImageUrl(url);
+                } finally { setBillUploading(false); setBillUploadPct(0); if (cameraInputRef.current) cameraInputRef.current.value = ''; }
+              }} />
+
+            {billImageUrl ? (
+              /* Preview */
+              <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-50">
+                <img src={billImageUrl} alt="Bill" className="w-full max-h-48 object-contain" />
+                <button type="button" onClick={() => setBillImageUrl('')}
+                  className="absolute top-2 right-2 w-7 h-7 rounded-full bg-rose-600 text-white flex items-center justify-center hover:bg-rose-700 cursor-pointer shadow-sm">
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : billUploading ? (
+              /* Uploading state */
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex flex-col items-center gap-2">
+                <Loader className="w-5 h-5 text-teal-600 animate-spin" />
+                <p className="text-[12px] text-slate-600 font-semibold">Uploading {billUploadPct}%</p>
+                <div className="w-full bg-slate-200 rounded-full h-1.5"><div className="bg-teal-600 h-full rounded-full transition-all" style={{ width: `${billUploadPct}%` }} /></div>
+              </div>
+            ) : (
+              /* Upload buttons */
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => cameraInputRef.current?.click()}
+                  className="flex flex-col items-center gap-2 p-4 rounded-2xl border-2 border-dashed border-slate-200 hover:border-teal-400 hover:bg-teal-50 transition-all cursor-pointer active:scale-[0.97]">
+                  <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center">
+                    <Camera className="w-5 h-5 text-slate-600" />
+                  </div>
+                  <span className="text-[12px] font-semibold text-slate-700">Camera</span>
+                  <span className="text-[10px] text-slate-400">Take a photo</span>
+                </button>
+                <button type="button" onClick={() => galleryInputRef.current?.click()}
+                  className="flex flex-col items-center gap-2 p-4 rounded-2xl border-2 border-dashed border-slate-200 hover:border-teal-400 hover:bg-teal-50 transition-all cursor-pointer active:scale-[0.97]">
+                  <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center">
+                    <ImageIcon className="w-5 h-5 text-slate-600" />
+                  </div>
+                  <span className="text-[12px] font-semibold text-slate-700">Gallery</span>
+                  <span className="text-[10px] text-slate-400">Choose from photos</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Footer Submit Buttons */}

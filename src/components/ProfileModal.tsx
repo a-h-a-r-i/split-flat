@@ -7,6 +7,7 @@ import {
 import { User, UserRole, RoomDeposit } from '../types';
 import { formatCurrency, formatExactCurrency } from '../utils/calculations';
 import { uploadImageToCloudinary, fileToDataUrl } from '../utils/cloudinary';
+import { getSafeAvatarUrl, DEFAULT_AVATAR_SVG } from './UserAvatar';
 
 interface ProfileModalProps {
   isOpen: boolean;
@@ -88,7 +89,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       setEmail(target.email);
       setPhone(target.phone || '');
       setUpiId(target.upiId || '');
-      setAvatar(target.avatar);
+      setAvatar(target.avatar || DEFAULT_AVATAR_SVG);
       setBio(target.bio || '');
       setIsEditing(false);
       setShowAvatarPicker(false);
@@ -178,10 +179,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       onAddNewUser({
         name: newMemberName.trim(),
         phone: newMemberPhone.trim() || undefined,
-        email: newMemberEmail.trim() || `${newMemberName.toLowerCase().replace(/\s+/g, '')}@flat402.local`,
+        email: newMemberEmail.trim() || `${newMemberName.toLowerCase().replace(/\s+/g, '')}@flat.local`,
         upiId: newMemberUpi.trim() || undefined,
         role: newMemberRole,
-        avatar: `https://images.unsplash.com/photo-${1535713875002 + allUsers.length}?w=150&auto=format&fit=crop&q=80`,
+        // Use ui-avatars for a name-based default; no random person photos
+        avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(newMemberName.trim())}&background=f1f5f9&color=334155&size=150`,
       });
     }
 
@@ -298,8 +300,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       alt={activeUserToDisplay.name} 
                       className="w-full h-full object-cover"
                       onError={(e) => {
-                        (e.target as HTMLImageElement).src =
-                          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80';
+                        (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG;
                       }}
                     />
                   </button>

@@ -35,6 +35,7 @@ import {
   formatExactCurrency, 
   CURRENT_DATE_STRING 
 } from '../utils/calculations';
+import { getSafeAvatarUrl, DEFAULT_AVATAR_SVG } from './UserAvatar';
 
 interface MoreViewProps {
   users: User[];
@@ -136,8 +137,9 @@ export const MoreView: React.FC<MoreViewProps> = ({
 
     onAddUser({
       name: newMemberName.trim(),
-      email: newMemberEmail.trim() || `${newMemberName.toLowerCase().replace(/\s+/g, '')}@flat402.local`,
-      avatar: `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80`,
+      email: newMemberEmail.trim() || `${newMemberName.toLowerCase().replace(/\s+/g, '')}@flat.local`,
+      // Use a name-based generated avatar instead of a random person photo
+      avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(newMemberName.trim())}&background=f1f5f9&color=334155&size=150`,
       role: newMemberRole,
     });
 
@@ -402,7 +404,8 @@ export const MoreView: React.FC<MoreViewProps> = ({
                   className="p-3 bg-white rounded-xl border border-amber-200/80 flex flex-col justify-between space-y-2 shadow-2xs"
                 >
                   <div className="flex items-center gap-2">
-                    <img src={u.avatar} alt={u.name} className="w-7 h-7 rounded-full object-cover" />
+                    <img src={getSafeAvatarUrl(u.avatar)} alt={u.name} className="w-7 h-7 rounded-full object-cover"
+                      onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
                     <div className="min-w-0">
                       <span className="text-[13px] font-bold text-slate-900 block truncate">{u.name}</span>
                       <span className="text-[10px] font-mono text-slate-500 capitalize">{u.role}</span>
@@ -492,7 +495,8 @@ export const MoreView: React.FC<MoreViewProps> = ({
                   >
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-full overflow-hidden border border-slate-300 shrink-0">
-                        <img src={fromUser?.avatar} alt={fromUser?.name} className="w-full h-full object-cover" />
+                        <img src={getSafeAvatarUrl(fromUser?.avatar)} alt={fromUser?.name || 'User'} className="w-full h-full object-cover"
+                          onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
                       </div>
                       <div>
                         <p className="text-[15px] font-bold text-slate-900">
@@ -584,9 +588,10 @@ export const MoreView: React.FC<MoreViewProps> = ({
                   <div className="flex items-center gap-3.5">
                     <div className="w-10 h-10 rounded-full overflow-hidden border border-slate-300 shrink-0">
                       <img
-                        src={summary.avatar}
+                        src={getSafeAvatarUrl(summary.avatar)}
                         alt={summary.name}
                         className="w-full h-full object-cover"
+                        onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }}
                       />
                     </div>
                     <div>

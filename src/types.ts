@@ -18,6 +18,7 @@ export interface FlatGroup {
   createdByName?: string;
   createdAt: string;
   memberEmails: string[];
+  removedMemberEmails?: string[]; // blocklist of emails that were removed
   fundCollectionCall?: FundCollectionCall;
 }
 
@@ -97,6 +98,7 @@ export interface Expense {
   isReimbursementRequest?: boolean;
   reimbursementStatus?: 'pending' | 'reimbursed_from_pool' | 'settled_direct';
   proofNote?: string;
+  billImageUrl?: string;
 }
 
 export interface Bill {

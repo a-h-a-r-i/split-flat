@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { User, ChatMessage, UserRole, DebtTransfer } from '../types';
 import { formatCurrency } from '../utils/calculations';
+import { getSafeAvatarUrl, DEFAULT_AVATAR_SVG } from './UserAvatar';
 
 // ── Long-press bubble wrapper ─────────────────────────────────────────────────
 interface BubbleProps {
@@ -274,8 +275,8 @@ export const RoommateMessengerModal: React.FC<RoommateMessengerModalProps> = ({
             {users.filter((u) => u.id !== currentUser.id).map((u) => (
               <button key={u.id} onClick={() => setActiveRecipientId(u.id)} className="flex flex-col items-center gap-1 shrink-0">
                 <div className={`relative w-11 h-11 rounded-full overflow-hidden border-2 ${activeRecipientId === u.id ? 'border-slate-900' : 'border-slate-200'}`}>
-                  <img src={u.avatar} alt={u.name} className="w-full h-full object-cover"
-                    onError={(e) => { (e.target as HTMLImageElement).src = 'https://ui-avatars.com/api/?name=' + encodeURIComponent(u.name) + '&background=0f172a&color=fff'; }} />
+                  <img src={getSafeAvatarUrl(u.avatar)} alt={u.name} className="w-full h-full object-cover"
+                    onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
                   <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full" />
                 </div>
                 <span className={`text-[10px] font-bold truncate max-w-[44px] ${activeRecipientId === u.id ? 'text-slate-900' : 'text-slate-500'}`}>{u.name.split(' ')[0]}</span>
@@ -303,8 +304,8 @@ export const RoommateMessengerModal: React.FC<RoommateMessengerModalProps> = ({
               <button key={u.id} onClick={() => setActiveRecipientId(u.id)}
                 className={`w-full flex items-center gap-3 p-2.5 rounded-2xl text-left transition-all cursor-pointer ${activeRecipientId === u.id ? 'bg-slate-900 text-white' : 'text-slate-800 hover:bg-slate-100/80'}`}>
                 <div className="relative w-10 h-10 rounded-full overflow-hidden border border-slate-300 shrink-0">
-                  <img src={u.avatar} alt={u.name} className="w-full h-full object-cover"
-                    onError={(e) => { (e.target as HTMLImageElement).src = 'https://ui-avatars.com/api/?name=' + encodeURIComponent(u.name) + '&background=0f172a&color=fff'; }} />
+                  <img src={getSafeAvatarUrl(u.avatar)} alt={u.name} className="w-full h-full object-cover"
+                    onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
                   <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full" />
                 </div>
                 <div className="flex-1 min-w-0">
@@ -329,7 +330,8 @@ export const RoommateMessengerModal: React.FC<RoommateMessengerModalProps> = ({
                 <div className="w-9 h-9 rounded-2xl bg-slate-900 text-white flex items-center justify-center shrink-0"><Users className="w-4 h-4" /></div>
               ) : (
                 <div className="w-9 h-9 rounded-full overflow-hidden border border-slate-200 shrink-0">
-                  <img src={activeChatUser?.avatar} alt={activeChatUser?.name} className="w-full h-full object-cover" />
+                  <img src={getSafeAvatarUrl(activeChatUser?.avatar)} alt={activeChatUser?.name || 'User'} className="w-full h-full object-cover"
+                    onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
                 </div>
               )}
               <div className="min-w-0">
@@ -411,7 +413,8 @@ export const RoommateMessengerModal: React.FC<RoommateMessengerModalProps> = ({
                     {/* Sender label in group */}
                     {!isMine && activeRecipientId === 'group' && (
                       <div className="flex items-center gap-1.5 mb-1 ml-1 text-[11px] text-slate-600 font-bold">
-                        <img src={sender?.avatar || msg.senderAvatar} alt={msg.senderName} className="w-4 h-4 rounded-full object-cover" />
+                        <img src={getSafeAvatarUrl(sender?.avatar || msg.senderAvatar)} alt={msg.senderName} className="w-4 h-4 rounded-full object-cover"
+                          onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
                         <span>{msg.senderName}</span>
                         {sender && getRoleBadge(sender.role)}
                       </div>

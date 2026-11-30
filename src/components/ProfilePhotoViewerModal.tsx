@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { X, User as UserIcon, ZoomIn, Download, ExternalLink, Info, Crown, Shield, Users } from 'lucide-react';
 import { User, UserRole } from '../types';
+import { getSafeAvatarUrl, DEFAULT_AVATAR_SVG } from './UserAvatar';
 
 interface ProfilePhotoViewerModalProps {
   user: User | null;
@@ -107,28 +108,15 @@ export const ProfilePhotoViewerModal: React.FC<ProfilePhotoViewerModalProps> = (
         {/* Large Profile Picture Frame */}
         <div className="relative group w-64 h-64 sm:w-72 sm:h-72 rounded-full overflow-hidden border-4 border-slate-700 shadow-2xl bg-slate-950 flex items-center justify-center">
           <img
-            src={user.avatar}
+            src={getSafeAvatarUrl(user.avatar)}
             alt={user.name}
             className="w-full h-full object-cover select-none"
             onError={(e) => {
-              (e.target as HTMLImageElement).src =
-                'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500&auto=format&fit=crop&q=80';
+              (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG;
             }}
           />
 
-          {/* Status badge */}
-          <div className="absolute bottom-4 right-4">
-            {user.isOnline ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-950/90 text-emerald-300 border border-emerald-500/50 shadow-lg backdrop-blur-xs">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>Online</span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-900/90 text-slate-400 border border-slate-700 shadow-lg backdrop-blur-xs">
-                {user.lastSeen || 'Offline'}
-              </span>
-            )}
-          </div>
+          {/* Status badge — removed, use isTrulyOnline check */}
         </div>
 
         {/* User Details Footer */}

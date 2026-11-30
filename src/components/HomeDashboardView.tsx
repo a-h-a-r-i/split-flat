@@ -10,6 +10,7 @@ import {
 } from '../utils/calculations';
 import { NavTab } from './BottomNavBar';
 import { CategoryIcon } from './CategoryIcon';
+import { getSafeAvatarUrl, DEFAULT_AVATAR_SVG } from './UserAvatar';
 
 interface HomeDashboardViewProps {
   userSummaries: UserBalanceSummary[];
@@ -92,7 +93,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
             <p className="text-[13px] text-teal-200 mt-0.5">Here's your flat summary</p>
           </div>
           <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-white/30">
-            <img src={currentUser.avatar} alt={currentUser.name} className="w-full h-full object-cover" />
+            <img src={getSafeAvatarUrl(currentUser.avatar)} alt={currentUser.name} className="w-full h-full object-cover"
+              onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
           </div>
         </div>
 
@@ -209,8 +211,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
               return (
                 <div key={u.id} className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-full overflow-hidden border border-slate-200 shrink-0">
-                    <img src={u.avatar} alt={u.name} className="w-full h-full object-cover"
-                      onError={(e) => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(u.name)}&background=0f766e&color=fff`; }} />
+                    <img src={getSafeAvatarUrl(u.avatar)} alt={u.name} className="w-full h-full object-cover"
+                      onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between mb-0.5">
@@ -269,7 +271,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
       {/* ── Balance cards ── */}
       <div className="grid grid-cols-2 gap-3">
         <div className="app-card p-4 rounded-2xl">
-          <p className="text-[10px] text-slate-500 font-semibold uppercase tracking-wider">Room Balance</p>
+          <p className="text-[10px] text-slate-500 font-semibold uppercase tracking-wider">Your Balance</p>
           <p className={`text-[20px] font-bold font-mono-numbers mt-1 ${myRoomBal.availableRoomBalance < 0 ? 'text-rose-600' : 'text-teal-700'}`}>
             {formatCurrency(myRoomBal.availableRoomBalance)}
           </p>
@@ -308,7 +310,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center gap-2">
                     <div className="w-8 h-8 rounded-full overflow-hidden border border-slate-200 shrink-0">
-                      <img src={dep.userAvatar || ''} alt={dep.userName} className="w-full h-full object-cover" />
+                      <img src={getSafeAvatarUrl(dep.userAvatar)} alt={dep.userName} className="w-full h-full object-cover"
+                        onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_AVATAR_SVG; }} />
                     </div>
                     <div>
                       <p className="text-[13px] font-bold text-slate-900">{dep.userName}</p>
