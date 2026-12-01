@@ -70,7 +70,13 @@ export function subscribeToUsers(onUpdate: (users: User[]) => void) {
   const q = collection(db, USERS_COLLECTION);
   return onSnapshot(q, (snapshot) => {
     const list: User[] = [];
-    snapshot.forEach((d) => list.push({ ...(d.data() as User), id: d.id }));
+    snapshot.forEach((d) => {
+      const data = d.data() as User;
+      // isCurrentUser must NEVER come from Firestore — it is set client-side
+      // by the stored auth session. Stamping it here caused everyone to load
+      // as the host whenever any user doc had isCurrentUser: true in the DB.
+      list.push({ ...data, id: d.id, isCurrentUser: false });
+    });
     onUpdate(list);
   }, (err) => console.error('Users sub error:', err));
 }
@@ -291,7 +297,7 @@ export async function saveSettlementToDB(settlement: SettlementRecord) {
 export async function getUserFromDB(userId: string): Promise<User | null> {
   try {
     const snap = await getDoc(doc(db, USERS_COLLECTION, userId));
-    if (snap.exists()) return { ...(snap.data() as User), id: snap.id };
+    if (snap.exists()) return { ...(snap.data() as User), id: snap.id, isCurrentUser: false };
   } catch (err) {
     console.error('getUserFromDB error:', err);
   }
@@ -309,7 +315,7 @@ export async function getUserByEmailFromDB(email: string): Promise<User | null> 
     for (const d of snap.docs) {
       const u = d.data() as User;
       if (u.email?.toLowerCase() === normalized) {
-        return { ...u, id: d.id };
+        return { ...u, id: d.id, isCurrentUser: false };
       }
     }
   } catch (err) {
@@ -318,16 +324,23 @@ export async function getUserByEmailFromDB(email: string): Promise<User | null> 
   return null;
 }
 
-export async function saveUserToDB(user: User) {  const clean = Object.fromEntries(
-    Object.entries(user).filter(([, v]) => v !== undefined)
+export async function saveUserToDB(user: User) {
+  // Never persist isCurrentUser — it's client-only, set by the auth session.
+  // Also strip null/undefined to keep Firestore docs clean.
+  const { isCurrentUser: _strip, ...rest } = user;
+  const clean = Object.fromEntries(
+    Object.entries(rest).filter(([, v]) => v !== undefined && v !== null)
   );
   await setDoc(doc(db, USERS_COLLECTION, user.id), clean);
 }
 
 export async function updateUserInDB(userId: string, data: Partial<User>) {
+  // Never write isCurrentUser to Firestore
+  const { isCurrentUser: _strip, ...rest } = data;
   const clean = Object.fromEntries(
-    Object.entries(data).filter(([, v]) => v !== undefined)
+    Object.entries(rest).filter(([, v]) => v !== undefined && v !== null)
   );
+  if (Object.keys(clean).length === 0) return;
   await updateDoc(doc(db, USERS_COLLECTION, userId), clean);
 }
 

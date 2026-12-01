@@ -188,12 +188,18 @@ function AppInner() {
 
   const currentUser = useMemo(
     () => {
-      const found = users.find((u) => u.isCurrentUser);
-      if (found) return found;
-      // Fallback: find by stored ID
+      // Always derive current user from the stored session ID — never fall
+      // back to users[0] which would open the host account for everyone.
       const storedId = activeUserIdRef.current || getStoredAuthUserId();
-      if (storedId) return users.find((u) => u.id === storedId) || users[0] || null;
-      return users[0] || null;
+      if (!storedId) return null;
+      // First check isCurrentUser flag (set in-memory by the login flow)
+      const byFlag = users.find((u) => u.isCurrentUser && u.id === storedId);
+      if (byFlag) return byFlag;
+      // Then match by stored ID
+      const byId = users.find((u) => u.id === storedId);
+      if (byId) return byId;
+      // User not loaded yet — return null, loading spinner shows
+      return null;
     },
     [users]
   );
@@ -221,11 +227,11 @@ function AppInner() {
   // DMs: any conversation the current user participates in.
   const flatMessages = useMemo(() => {
     if (!currentUser) return [];
+    const activeFlatId = activeFlat?.id;
     return messages.filter((m) => {
       if (m.recipientId === 'group') {
-        return !m.flatId || m.flatId === activeFlat?.id;
+        return !m.flatId || m.flatId === activeFlatId;
       }
-      // DM — participant check
       return (
         m.senderId === currentUser.id ||
         m.recipientId === currentUser.id
@@ -395,6 +401,8 @@ function AppInner() {
         return merged
           .filter((u) => u.status !== 'removed')
           .map((u) => {
+            // isCurrentUser is determined solely by the stored session ID.
+            // The DB value is ignored (always comes in as false from subscribeToUsers).
             const isCurrentU = latestId ? u.id === latestId : false;
             const pending = isCurrentU ? pendingProfileRef.current : null;
             // Reconcile name against latest in-memory invite so stale DB names
@@ -541,6 +549,10 @@ function AppInner() {
 
   // User Switching & Profile Handlers
   const handleSwitchUser = (userId: string) => {
+    // Persist the new session so refresh loads the correct user
+    activeUserIdRef.current = userId;
+    const targetUser = users.find((u) => u.id === userId);
+    if (targetUser) setStoredAuthSession(userId, targetUser.email);
     setUsers((prev) =>
       prev.map((u) => ({
         ...u,
@@ -1695,11 +1707,20 @@ function AppInner() {
   }
 
   if (!currentUser || !activeFlat) {
+    // If authenticated but user not found after a 4-second wait, the stored
+    // session ID may be stale (deleted user, etc.) — sign out rather than
+    // accidentally opening another user's account.
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
         <div className="flex flex-col items-center gap-3 text-slate-500">
           <div className="w-8 h-8 rounded-full border-2 border-slate-300 border-t-slate-700 animate-spin" />
-          <span className="text-sm font-medium">Loading...</span>
+          <span className="text-sm font-medium">Loading your profile…</span>
+          <button
+            onClick={handleSignOut}
+            className="mt-4 text-xs text-slate-400 hover:text-slate-700 underline cursor-pointer"
+          >
+            Taking too long? Sign out
+          </button>
         </div>
       </div>
     );
