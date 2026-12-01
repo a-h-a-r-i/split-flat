@@ -66,7 +66,7 @@ export interface User {
   isOnline?: boolean;
   lastSeen?: string;
   isCurrentUser?: boolean;
-  status?: 'active' | 'invited';
+  status?: 'active' | 'invited' | 'removed';
   typingInThread?: string | null; // recipientId they're currently typing in
 }
 
@@ -96,7 +96,7 @@ export interface Expense {
   approvedAt?: string;
   rejectionReason?: string;
   isReimbursementRequest?: boolean;
-  reimbursementStatus?: 'pending' | 'reimbursed_from_pool' | 'settled_direct';
+  reimbursementStatus?: 'pending' | 'approved' | 'reimbursed_from_pool' | 'settled_direct';
   proofNote?: string;
   billImageUrl?: string;
 }
@@ -160,6 +160,7 @@ export interface ChatMessage {
   senderName: string;
   senderAvatar?: string;
   recipientId: string;
+  flatId?: string;      // flat this message belongs to; group + DM both scoped
   text: string;
   timestamp: string;   // display string e.g. "2:30 PM"
   createdAt: string;   // ISO string for reliable sorting

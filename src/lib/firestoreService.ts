@@ -173,6 +173,7 @@ export async function sendChatMessageToDB(msg: Partial<ChatMessage>) {
     senderName:  msg.senderName  || 'User',
     senderAvatar: avatarToStore,
     recipientId: msg.recipientId || 'group',
+    ...(msg.flatId ? { flatId: msg.flatId } : {}),
     text:        msg.text        || '',
     timestamp:   msg.timestamp   || now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     createdAt:   msg.createdAt   || now.toISOString(),

@@ -3,21 +3,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, Component } from 'react';
 import { 
   ROOM_FUND_ID, 
   ROOM_FUND_NAME 
 } from './data/initialData';
 
 // --- Error Boundary -----------------------------------------------------------
-class AppErrorBoundary extends React.Component<
+class AppErrorBoundary extends Component<
   { children: React.ReactNode },
   { error: Error | null }
 > {
-  constructor(props: { children: React.ReactNode }) {
-    super(props);
-    this.state = { error: null };
-  }
+  state: { error: Error | null } = { error: null };
   static getDerivedStateFromError(error: Error) {
     return { error };
   }
@@ -197,6 +194,41 @@ function AppInner() {
     [users]
   );
 
+  // ── Flat-scoped member list ─────────────────────────────────────────────
+  // Every member of the active flat, resolved from the flat's member emails.
+  // Ensures all members of the same flat see each other (and no other flat's
+  // members), regardless of who added whom.
+  const flatUsers = useMemo(() => {
+    if (!activeFlat) return users;
+    const memberEmails = new Set(
+      (activeFlat.memberEmails || []).map((e) => e.toLowerCase())
+    );
+    memberEmails.add((activeFlat.createdByEmail || '').toLowerCase());
+    // Always include the current user even if membership is still syncing
+    if (currentUser?.email) memberEmails.add(currentUser.email.toLowerCase());
+    return users.filter((u) =>
+      memberEmails.has((u.email || '').toLowerCase().trim())
+    );
+  }, [users, activeFlat, currentUser?.email]);
+
+  // ── Flat-scoped chat messages ────────────────────────────────────────────
+  // Group messages: only this flat's group thread (legacy messages without a
+  // flatId are included so old history isn't lost).
+  // DMs: any conversation the current user participates in.
+  const flatMessages = useMemo(() => {
+    if (!currentUser) return [];
+    return messages.filter((m) => {
+      if (m.recipientId === 'group') {
+        return !m.flatId || m.flatId === activeFlat?.id;
+      }
+      // DM — participant check
+      return (
+        m.senderId === currentUser.id ||
+        m.recipientId === currentUser.id
+      );
+    });
+  }, [messages, activeFlat?.id, currentUser?.id]);
+
   // Presence: mark current user online/offline and update lastSeen
   useEffect(() => {
     if (!currentUser?.id || !isAuthenticated) return;
@@ -345,7 +377,34 @@ function AppInner() {
     });
 
     const unsubChats = subscribeToChatMessages((freshChats) => {
-      setMessages(freshChats);
+      // Merge: keep locally-optimistic messages whose Firestore write may
+      // still be in flight (avoids flicker/missing rapid messages), dedupe by id.
+      setMessages((prevMsgs) => {
+        const freshIds = new Set(freshChats.map((m) => m.id));
+        // Only keep local optimistic messages sent in the last 30 seconds —
+        // older local-only messages are stale/pending and should drop out.
+        const cutoff = Date.now() - 30_000;
+        const optimistic = prevMsgs.filter(
+          (m) =>
+            !freshIds.has(m.id) &&
+            m.createdAt &&
+            new Date(m.createdAt).getTime() > cutoff
+        );
+        const merged = [...freshChats, ...optimistic];
+        const seen = new Set<string>();
+        return merged
+          .filter((m) => {
+            if (seen.has(m.id)) return false;
+            seen.add(m.id);
+            return true;
+          })
+          .sort((a, b) => {
+            const ta = a.createdAt || a.timestamp || '';
+            const tb = b.createdAt || b.timestamp || '';
+            if (ta !== tb) return ta.localeCompare(tb);
+            return a.id.localeCompare(b.id);
+          });
+      });
     });
 
     return () => {
@@ -363,14 +422,14 @@ function AppInner() {
 
   // Computed financial summaries
   const { userSummaries, totalGroupSpending, currentUserNet } = useMemo(
-    () => calculateBalances(users, expenses, settlements),
-    [users, expenses, settlements]
+    () => calculateBalances(flatUsers, expenses, settlements),
+    [flatUsers, expenses, settlements]
   );
 
   // Room Money Pool summary (Total Collected vs Spent from Room Money)
   const roomFundSummary = useMemo(
-    () => calculateRoomFundSummary(deposits, expenses, users),
-    [deposits, expenses, users]
+    () => calculateRoomFundSummary(deposits, expenses, flatUsers),
+    [deposits, expenses, flatUsers]
   );
 
   const debtTransfers = useMemo(
@@ -382,6 +441,17 @@ function AppInner() {
     () => notifications.filter((n) => !n.isRead).length,
     [notifications]
   );
+
+  // Unread chat message count (DMs + group) for the current user
+  const unreadChatCount = useMemo(() => {
+    if (!currentUser) return 0;
+    return flatMessages.filter((m) => {
+      if (m.senderId === currentUser.id) return false;           // own messages
+      if (m.seenBy?.includes(currentUser.id)) return false;      // already seen
+      if (m.deletedFor?.includes(currentUser.id)) return false;  // deleted for me
+      return true;
+    }).length;
+  }, [flatMessages, currentUser?.id]);
 
   // User Switching & Profile Handlers
   const handleSwitchUser = (userId: string) => {
@@ -507,7 +577,10 @@ function AppInner() {
             isCurrentUser: true,
             status: 'active',
           };
-          setUsers((prev) => prev.map((u) => ({ ...u, isCurrentUser: false })).concat(newU));
+          setUsers((prev) => [
+            ...prev.map((u) => ({ ...u, isCurrentUser: false } as User)),
+            newU,
+          ]);
 
           // Async: fetch the real profile from Firestore and update if found
           getUserByEmailFromDB(normalizedEmail).then((dbUser) => {
@@ -515,15 +588,15 @@ function AppInner() {
               // Replace the temp user with the real saved profile
               activeUserIdRef.current = dbUser.id;
               setStoredAuthSession(dbUser.id, dbUser.email);
-              setUsers((prev) =>
-                prev
-                  .filter((u) => u.id !== tempId)
-                  .map((u) => ({ ...u, isCurrentUser: u.id === dbUser.id }))
-                  .concat(dbUser.id === tempId || !prev.find(u => u.id === dbUser.id)
-                    ? [{ ...dbUser, isCurrentUser: true }]
-                    : []
-                  )
-              );
+              setUsers((prev) => {
+                const cleaned = prev
+                  .filter((u) => u.id !== tempId && u.id !== dbUser.id)
+                  .map((u) => ({ ...u, isCurrentUser: u.id === dbUser.id } as User));
+                return [
+                  ...cleaned,
+                  { ...dbUser, isCurrentUser: true } as User,
+                ];
+              });
             } else {
               // No existing doc — save the new user
               saveUserToDB(newU).catch((err) => console.error('Save user DB error:', err));
@@ -541,6 +614,18 @@ function AppInner() {
       if (matchedUser) {
         activeUserIdRef.current = matchedUser.id;
         setStoredAuthSession(matchedUser.id, matchedUser.email);
+        // Ensure the email is listed in the flat's memberEmails so flatUsers
+        // includes them and everyone in the flat can see them in chat
+        if (targetFlat && !targetFlat.memberEmails?.some((e) => e.toLowerCase() === normalizedEmail)) {
+          addMemberEmailToFlat(targetFlat.id, normalizedEmail, targetFlat.memberEmails).catch(() => {});
+          setFlats((prev) =>
+            prev.map((f) =>
+              f.id === targetFlat.id
+                ? { ...f, memberEmails: [...(f.memberEmails || []), normalizedEmail] }
+                : f
+            )
+          );
+        }
         // Ensure Firebase Auth token so Firestore writes work
         ensureFirebaseAuthUser(matchedUser.email).catch(() => {});
       }
@@ -764,9 +849,10 @@ function AppInner() {
       status: 'active',
     };
 
-    setUsers((prev) =>
-      prev.map((u) => ({ ...u, isCurrentUser: false })).concat(newUser)
-    );
+    setUsers((prev) => [
+      ...prev.map((u) => ({ ...u, isCurrentUser: false } as User)),
+      newUser,
+    ]);
     saveUserToDB(newUser).catch((err) => console.error('Save user DB error:', err));
 
     setInvites((prev) => prev.filter((i) => i.id !== invite.id));
@@ -889,6 +975,8 @@ function AppInner() {
       senderName:   msgData.senderName   || currentUser.name,
       senderAvatar: msgData.senderAvatar || currentUser.avatar,
       recipientId:  msgData.recipientId  || 'group',
+      // Scope every message to the active flat so other flats can't see it
+      flatId:       msgData.flatId       || activeFlat?.id,
       text:         msgData.text         || '',
       timestamp:    now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       createdAt:    now.toISOString(),
@@ -899,7 +987,11 @@ function AppInner() {
       ...(msgData.seenBy  !== undefined ? { seenBy:  msgData.seenBy  } : {}),
     };
 
-    setMessages((prev) => [...prev, newMsg].sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '')));
+    setMessages((prev) => {
+      // Dedupe by id (rapid sends / duplicate submits)
+      if (prev.some((m) => m.id === newMsg.id)) return prev;
+      return [...prev, newMsg].sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+    });
     sendChatMessageToDB(newMsg).catch((err) => console.error('Send message DB error:', err));
   };
 
@@ -1189,20 +1281,22 @@ function AppInner() {
 
     const updatedPaidById = reimburseFromRoomFund ? ROOM_FUND_ID : targetExp.paidById;
     const updatedPaidByName = reimburseFromRoomFund ? ROOM_FUND_NAME : targetExp.paidByName;
-    const updatedReimbursementStatus = targetExp.isReimbursementRequest ? 'approved' : targetExp.reimbursementStatus;
+    const updatedReimbursementStatus: Expense['reimbursementStatus'] = targetExp.isReimbursementRequest
+      ? 'approved'
+      : targetExp.reimbursementStatus;
 
     setExpenses((prev) =>
       prev.map((e) => {
         if (e.id === expenseId) {
           return {
             ...e,
-            status: 'approved',
+            status: 'approved' as const,
             paidById: updatedPaidById,
             paidByName: updatedPaidByName,
             reimbursementStatus: updatedReimbursementStatus,
             approvedBy: currentUser.id,
             approvedAt: new Date().toISOString(),
-          };
+          } as Expense;
         }
         return e;
       })
@@ -1233,13 +1327,13 @@ function AppInner() {
     if (selectedExpense?.id === expenseId) {
       setSelectedExpense((prev) =>
         prev
-          ? {
+          ? ({
               ...prev,
               status: 'approved',
               paidById: updatedPaidById,
               paidByName: updatedPaidByName,
               reimbursementStatus: updatedReimbursementStatus,
-            }
+            } as Expense)
           : null
       );
     }
@@ -1411,7 +1505,7 @@ function AppInner() {
       <TopAppBar
         currentUser={currentUser}
         unreadCount={unreadNotificationsCount}
-        unreadMessagesCount={messages.length}
+        unreadMessagesCount={unreadChatCount}
         onOpenNotifications={() => setIsNotificationsOpen(true)}
         onOpenProfile={() => setIsProfileModalOpen(true)}
         onOpenProfilePhoto={() => handleOpenProfilePhoto(currentUser)}
@@ -1431,7 +1525,7 @@ function AppInner() {
         {activeTab === 'expenses' && (
           <ExpensesView
             expenses={expenses}
-            users={users}
+            users={flatUsers}
             currentUser={currentUser}
             onSelectExpense={(exp) => setSelectedExpense(exp)}
             onOpenAddExpense={() => {
@@ -1451,7 +1545,7 @@ function AppInner() {
             totalGroupSpending={totalGroupSpending}
             expenses={expenses}
             bills={bills}
-            users={users}
+            users={flatUsers}
             currentUser={currentUser}
             roomFundSummary={roomFundSummary}
             deposits={deposits}
@@ -1478,7 +1572,7 @@ function AppInner() {
         {activeTab === 'bills' && (
           <BillsView
             bills={bills}
-            users={users}
+            users={flatUsers}
             onTogglePaidBill={handleTogglePaidBill}
             onConvertBillToExpense={handleConvertBillToExpense}
             onAddBill={handleAddBill}
@@ -1487,9 +1581,9 @@ function AppInner() {
 
         {activeTab === 'chats' && (
           <ChatsView
-            users={users}
+            users={flatUsers}
             currentUser={currentUser}
-            messages={messages}
+            messages={flatMessages}
             debtTransfers={debtTransfers}
             onSendMessage={handleSendMessage}
             onDeleteMessageForMe={handleDeleteMessageForMe}
@@ -1508,14 +1602,14 @@ function AppInner() {
 
         {activeTab === 'more' && (
           <MoreView
-            users={users}
+            users={flatUsers}
             currentUser={currentUser}
             userSummaries={userSummaries}
             debtTransfers={debtTransfers}
             expenses={expenses}
             settlements={settlements}
             invites={invites}
-            messages={messages}
+            messages={flatMessages}
             onAddUser={handleAddUser}
             onRecordSettlement={handleRecordSettlement}
             onDeleteSettlement={handleDeleteSettlement}
@@ -1546,7 +1640,7 @@ function AppInner() {
           setActiveTab('bills');
         }}
         onOpenInviteModal={() => setIsInviteModalOpen(true)}
-        unreadMessagesCount={messages.length}
+        unreadMessagesCount={unreadChatCount}
       />
 
       {/* Roommate Messenger Modal (Group & Direct 1-on-1 Chats) */}
@@ -1554,8 +1648,8 @@ function AppInner() {
         isOpen={isMessengerOpen}
         onClose={() => setIsMessengerOpen(false)}
         currentUser={currentUser}
-        users={users}
-        messages={messages}
+        users={flatUsers}
+        messages={flatMessages}
         onSendMessage={handleSendMessage}
       />
 
@@ -1564,7 +1658,7 @@ function AppInner() {
         isOpen={isSendNotificationOpen}
         onClose={() => setIsSendNotificationOpen(false)}
         currentUser={currentUser}
-        users={users}
+        users={flatUsers}
         onSendNotification={handleSendCustomNotification}
       />
 
@@ -1572,7 +1666,7 @@ function AppInner() {
       {selectedExpense && (
         <ExpenseDetailModal
           expense={selectedExpense}
-          users={users}
+          users={flatUsers}
           currentUser={currentUser}
           onClose={() => setSelectedExpense(null)}
           onEdit={(exp) => {
@@ -1593,7 +1687,7 @@ function AppInner() {
           setEditingExpense(null);
         }}
         onSaveExpense={handleSaveExpense}
-        users={users}
+        users={flatUsers}
         currentUser={currentUser}
         editExpense={editingExpense}
       />
@@ -1603,7 +1697,7 @@ function AppInner() {
         isOpen={isDepositModalOpen}
         onClose={() => setIsDepositModalOpen(false)}
         currentUser={currentUser}
-        users={users}
+        users={flatUsers}
         onSaveDeposit={handleSaveDeposit}
         collectionGoalAmount={activeFlat?.fundCollectionCall?.active ? activeFlat.fundCollectionCall.amountPerPerson : undefined}
       />
@@ -1633,7 +1727,7 @@ function AppInner() {
         }}
         currentUser={currentUser}
         viewingUser={profileViewingUser}
-        allUsers={users}
+        allUsers={flatUsers}
         deposits={deposits}
         onOpenDepositModal={() => setIsDepositModalOpen(true)}
         onUpdateProfile={handleUpdateUser}
