@@ -344,6 +344,60 @@ export async function updateInviteInDB(inviteId: string, data: Partial<MemberInv
   await updateDoc(doc(db, INVITES_COLLECTION, inviteId), data);
 }
 
+/**
+ * Delete ALL pending invites for a given email. Called when a member is
+ * removed (cleanup) or re-invited (so only the newest invite/name remains).
+ */
+export async function deleteInvitesForEmail(email: string) {
+  const normalized = email.trim().toLowerCase();
+  const snap = await getDocs(collection(db, INVITES_COLLECTION));
+  const stale = snap.docs.filter((d) => {
+    const inv = d.data() as MemberInvite;
+    return inv.email?.toLowerCase() === normalized && inv.status !== 'accepted';
+  });
+  const batch = writeBatch(db);
+  stale.forEach((d) => batch.delete(d.ref));
+  if (stale.length > 0) await batch.commit();
+  return stale.length;
+}
+
+/**
+ * Delete all chat messages sent BY a user (their chat history).
+ * Called when a member is permanently removed from a flat.
+ * Chunks deletions (Firestore batch limit: 500 writes).
+ */
+export async function deleteUserChatMessages(userId: string) {
+  const snap = await getDocs(collection(db, CHATS_COLLECTION));
+  const theirs = snap.docs.filter((d) => {
+    const msg = d.data() as ChatMessage;
+    return msg.senderId === userId;
+  });
+  for (let i = 0; i < theirs.length; i += 450) {
+    const batch = writeBatch(db);
+    theirs.slice(i, i + 450).forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+  return theirs.length;
+}
+
+/**
+ * Delete all room deposits submitted BY a user.
+ * Called when a member is permanently removed from a flat.
+ */
+export async function deleteUserDeposits(userId: string) {
+  const snap = await getDocs(collection(db, DEPOSITS_COLLECTION));
+  const theirs = snap.docs.filter((d) => {
+    const dep = d.data() as RoomDeposit;
+    return dep.userId === userId;
+  });
+  for (let i = 0; i < theirs.length; i += 450) {
+    const batch = writeBatch(db);
+    theirs.slice(i, i + 450).forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+  return theirs.length;
+}
+
 // Flats
 export async function saveFlatToDB(flat: FlatGroup) {
   await setDoc(doc(db, FLATS_COLLECTION, flat.id), flat);

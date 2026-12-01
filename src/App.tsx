@@ -87,7 +87,10 @@ import {
   saveFlatToDB,
   updateFlatInDB,
   addMemberEmailToFlat,
-  getUserByEmailFromDB
+  getUserByEmailFromDB,
+  deleteInvitesForEmail,
+  deleteUserChatMessages,
+  deleteUserDeposits
 } from './lib/firestoreService';
 import { TopAppBar } from './components/TopAppBar';
 import { TopRoomBalanceBar } from './components/TopRoomBalanceBar';
@@ -545,18 +548,32 @@ function AppInner() {
       );
 
       if (!matchedUser) {
-        // Check if there is an invite
-        const matchedInvite = invites.find(
-          (i) => i.email.toLowerCase().trim() === normalizedEmail
-        );
+        // Check if there is an invite — use the MOST RECENT one for this
+        // email so a re-invite's new name always wins over any stale record
+        const matchedInvite = [...invites]
+          .filter((i) => i.email.toLowerCase().trim() === normalizedEmail)
+          .sort((a, b) => (b.invitedAt || '').localeCompare(a.invitedAt || ''))[0];
         if (matchedInvite) {
           handleAcceptInvite(matchedInvite);
+          // If a user doc with this email already exists in Firestore (stale
+          // doc from before removal), rename it to the new invite name.
+          const inviteName = matchedInvite.name.trim();
+          getUserByEmailFromDB(normalizedEmail).then((dbUser) => {
+            if (dbUser && dbUser.name !== inviteName) {
+              updateUserInDB(dbUser.id, { name: inviteName }).catch(() => {});
+              setUsers((prev) =>
+                prev.map((u) =>
+                  u.id === dbUser.id ? { ...u, name: inviteName } : u
+                )
+              );
+            }
+          }).catch(() => {});
           matchedUser = {
             id: `u${Date.now()}`,
-            name: matchedInvite.name,
+            name: inviteName,
             email: matchedInvite.email,
             role: matchedInvite.role,
-            avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(matchedInvite.name)}&background=f1f5f9&color=334155&size=150`,
+            avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(inviteName)}&background=f1f5f9&color=334155&size=150`,
             isCurrentUser: true,
             status: 'active',
           };
@@ -639,14 +656,14 @@ function AppInner() {
       return { success: false, matchingFlats };
     }
 
-    // If user not yet listed in flats, check pending invites
-    const matchedInvite = invites.find(
-      (i) => i.email.toLowerCase().trim() === normalizedEmail
-    );
-    if (matchedInvite) {
-      handleAcceptInvite(matchedInvite);
-      activeUserIdRef.current = matchedInvite.id;
-      setStoredAuthSession(matchedInvite.id, matchedInvite.email);
+    // If user not yet listed in flats, check pending invites (most recent first)
+    const latestInvite = [...invites]
+      .filter((i) => i.email.toLowerCase().trim() === normalizedEmail)
+      .sort((a, b) => (b.invitedAt || '').localeCompare(a.invitedAt || ''))[0];
+    if (latestInvite) {
+      handleAcceptInvite(latestInvite);
+      activeUserIdRef.current = latestInvite.id;
+      setStoredAuthSession(latestInvite.id, latestInvite.email);
       setIsAuthenticated(true);
       return { success: true, matchingFlats: activeFlat ? [activeFlat] : [] };
     }
@@ -792,10 +809,36 @@ function AppInner() {
       status: 'pending',
     };
 
+    // 1. Wipe any stale/pending invites for this email first — so a
+    //    re-invite with a NEW name never resurrects the old one
+    deleteInvitesForEmail(normalizedEmail).catch((err) =>
+      console.error('Delete old invites error:', err)
+    );
+    setInvites((prev) =>
+      prev.filter(
+        (i) => i.email.toLowerCase() !== normalizedEmail || i.id === newInvite.id
+      )
+    );
+
     setInvites((prev) => [newInvite, ...prev]);
     saveInviteToDB(newInvite).catch((err) => console.error('Save invite DB error:', err));
 
-    // Add email to current flat's memberEmails in DB
+    // 2. Un-block the email if it was previously removed from the flat
+    if ((activeFlat.removedMemberEmails || []).includes(normalizedEmail)) {
+      const cleanedBlocklist = (activeFlat.removedMemberEmails || []).filter(
+        (e) => e !== normalizedEmail
+      );
+      updateFlatInDB(activeFlat.id, { removedMemberEmails: cleanedBlocklist }).catch((err) =>
+        console.error('Clear blocklist error:', err)
+      );
+      setFlats((prev) =>
+        prev.map((f) =>
+          f.id === activeFlat.id ? { ...f, removedMemberEmails: cleanedBlocklist } : f
+        )
+      );
+    }
+
+    // 3. Add email to current flat's memberEmails in DB
     addMemberEmailToFlat(activeFlat.id, normalizedEmail, activeFlat.memberEmails).catch((err) =>
       console.error('Add member to flat DB error:', err)
     );
@@ -834,6 +877,15 @@ function AppInner() {
       (u) => u.email.toLowerCase() === invite.email.toLowerCase()
     );
     if (existing) {
+      // The user doc exists — if the invite carries a NEWER name (re-invite
+      // after removal), rename the account so the old name never shows.
+      if (invite.name && invite.name.trim() !== existing.name) {
+        const renamed = { ...existing, name: invite.name.trim() } as User;
+        setUsers((prev) => prev.map((u) => (u.id === existing.id ? renamed : u)));
+        updateUserInDB(existing.id, { name: invite.name.trim() }).catch((err) =>
+          console.error('Rename user on invite accept error:', err)
+        );
+      }
       handleSwitchUser(existing.id);
       setInvites((prev) => prev.filter((i) => i.id !== invite.id));
       return;
@@ -933,31 +985,55 @@ function AppInner() {
   const handleRemoveMember = (userId: string) => {
     const target = users.find((u) => u.id === userId);
     if (!target) return;
-    // Remove from local state immediately
+
+    // 1. Remove from local state immediately
     setUsers((prev) => prev.filter((u) => u.id !== userId));
-    // Remove email from flat's memberEmails + add to removedMemberEmails blocklist
+
+    // 2. Remove their chat messages and deposits from local state
+    setMessages((prev) => prev.filter((m) => m.senderId !== userId));
+    setDeposits((prev) => prev.filter((d) => d.userId !== userId));
+
+    // 3. Remove email from flat's memberEmails + add to blocklist
     if (activeFlat) {
       const updatedEmails = (activeFlat.memberEmails || []).filter(
         (e: string) => e.toLowerCase() !== target.email.toLowerCase()
       );
-      const removedEmails = [...(activeFlat.removedMemberEmails || []), target.email.toLowerCase()];
-      updateFlatInDB(activeFlat.id, { memberEmails: updatedEmails, removedMemberEmails: removedEmails }).catch((err) =>
-        console.error('Remove member from flat error:', err)
-      );
+      const removedEmails = [
+        ...(activeFlat.removedMemberEmails || []),
+        target.email.toLowerCase(),
+      ];
+      updateFlatInDB(activeFlat.id, {
+        memberEmails: updatedEmails,
+        removedMemberEmails: removedEmails,
+      }).catch((err) => console.error('Remove member from flat error:', err));
       setFlats((prev) =>
-        prev.map((f) => f.id === activeFlat.id
-          ? { ...f, memberEmails: updatedEmails, removedMemberEmails: removedEmails }
-          : f)
+        prev.map((f) =>
+          f.id === activeFlat.id
+            ? { ...f, memberEmails: updatedEmails, removedMemberEmails: removedEmails }
+            : f
+        )
       );
     }
-    // Permanently delete the user document from Firestore
+
+    // 4. Delete from Firestore: user doc + their chat messages + their deposits
+    //    + all pending invites for their email (so re-invite starts clean)
     deleteUserFromDB(userId).catch((err) =>
       console.error('Delete user DB error:', err)
     );
+    deleteUserChatMessages(userId).catch((err) =>
+      console.error('Delete member chat messages error:', err)
+    );
+    deleteUserDeposits(userId).catch((err) =>
+      console.error('Delete member deposits error:', err)
+    );
+    deleteInvitesForEmail(target.email).catch((err) =>
+      console.error('Delete member invites error:', err)
+    );
+
     const notif: AppNotification = {
       id: `notif-remove-${Date.now()}`,
       title: 'Member Removed',
-      message: `${target.name} has been permanently removed from the flat.`,
+      message: `${target.name} has been permanently removed from the flat and their history has been cleared.`,
       timestamp: 'Just now',
       isRead: false,
       type: 'general',
