@@ -276,6 +276,73 @@ function AppInner() {
   useEffect(() => {
     seedInitialFirestoreData();
 
+    // ── One-time self-heal: fix users whose name doesn't match their latest invite ──
+    // Specifically catches the "nobitha → vijay" class of stale-name bugs.
+    const runNameHeal = async () => {
+      try {
+        const { getDocs: gd, collection: col, updateDoc: upd, doc: d, deleteDoc: del } =
+          await import('firebase/firestore');
+        const { db: firestoreDb } = await import('./lib/firebase');
+
+        const [usersSnap, invitesSnap] = await Promise.all([
+          gd(col(firestoreDb, 'users')),
+          gd(col(firestoreDb, 'invites')),
+        ]);
+
+        // Build email → latest invite map
+        const latestInviteByEmail = new Map<string, { name: string; id: string; invitedAt: string }>();
+        invitesSnap.forEach((inv) => {
+          const data = inv.data() as { email?: string; name?: string; invitedAt?: string; status?: string };
+          if (!data.email) return;
+          const email = data.email.toLowerCase();
+          const existing = latestInviteByEmail.get(email);
+          if (!existing || (data.invitedAt || '') > existing.invitedAt) {
+            latestInviteByEmail.set(email, {
+              name: (data.name || '').trim(),
+              id: inv.id,
+              invitedAt: data.invitedAt || '',
+            });
+          }
+        });
+
+        // Fix every user whose DB name doesn't match the latest invite name
+        const promises: Promise<void>[] = [];
+        usersSnap.forEach((userDoc) => {
+          const u = userDoc.data() as { email?: string; name?: string };
+          if (!u.email) return;
+          const email = u.email.toLowerCase();
+          const invite = latestInviteByEmail.get(email);
+          if (!invite || !invite.name) return;
+          if ((u.name || '').trim().toLowerCase() === invite.name.toLowerCase()) return;
+          // Name mismatch — patch to the invite name
+          console.log(`[heal] Renaming ${u.email}: "${u.name}" → "${invite.name}"`);
+          promises.push(
+            upd(d(firestoreDb, 'users', userDoc.id), {
+              name: invite.name,
+              avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(invite.name)}&background=f1f5f9&color=334155&size=150`,
+            })
+          );
+        });
+
+        // Also delete stale (older/duplicate) invites for the same email,
+        // keeping only the latest one
+        const keepIds = new Set([...latestInviteByEmail.values()].map((v) => v.id));
+        invitesSnap.forEach((inv) => {
+          const data = inv.data() as { status?: string };
+          if (!keepIds.has(inv.id) && data.status !== 'accepted') {
+            promises.push(del(d(firestoreDb, 'invites', inv.id)).then(() => {}));
+          }
+        });
+
+        await Promise.allSettled(promises);
+      } catch (err) {
+        // Non-fatal — quota exceeded or offline; will retry on next load
+        console.warn('[heal] Name repair skipped:', err);
+      }
+    };
+    runNameHeal();
+    // ───────────────────────────────────────────────────────────────────────────
+
     // Always ensure a Firebase Auth session on startup — anonymous at minimum
     ensureAnyAuthSession().catch(() => {});
 
@@ -305,9 +372,7 @@ function AppInner() {
     const unsubUsers = subscribeToUsers((freshUsers) => {
       const latestId = activeUserIdRef.current || getStoredAuthUserId();
       setUsers((prevUsers) => {
-        // Deduplicate by email — past duplicate provisioning created multiple
-        // docs for the same person. Keep the FIRST doc (deterministic order)
-        // so every device resolves the same canonical user ID.
+        // Deduplicate by email
         const seenEmails = new Set<string>();
         const dedupedFresh = freshUsers.filter((u) => {
           const key = (u.email || '').toLowerCase().trim();
@@ -323,19 +388,30 @@ function AppInner() {
           (u) =>
             !freshIds.has(u.id) &&
             u.status === 'active' &&
-            // Don't keep a local duplicate if a doc with the same email arrived
             !freshEmails.has((u.email || '').toLowerCase())
         );
         const merged = [...dedupedFresh, ...pendingLocal];
         return merged
-          .filter((u) => u.status !== 'removed') // exclude permanently removed members
+          .filter((u) => u.status !== 'removed')
           .map((u) => {
             const isCurrentU = latestId ? u.id === latestId : false;
-            // If this is the current user and we have a pending profile edit
-            // that hasn't been confirmed by Firestore yet, overlay it so the
-            // subscription snapshot doesn't roll back the local change.
             const pending = isCurrentU ? pendingProfileRef.current : null;
-            return { ...u, ...(pending || {}), isCurrentUser: isCurrentU };
+            // Reconcile name against latest in-memory invite so stale DB names
+            // (e.g. "nobitha") are overridden immediately without waiting for
+            // the async heal job to finish
+            const latestInviteForUser = [...invites]
+              .filter((i) => i.email.toLowerCase() === (u.email || '').toLowerCase())
+              .sort((a, b) => (b.invitedAt || '').localeCompare(a.invitedAt || ''))[0];
+            const reconciledName =
+              latestInviteForUser?.name && latestInviteForUser.name.trim()
+                ? latestInviteForUser.name.trim()
+                : u.name;
+            return {
+              ...u,
+              name: reconciledName,
+              ...(pending || {}),
+              isCurrentUser: isCurrentU,
+            };
           });
       });
       // Also update senderName/senderAvatar on existing messages in local state
