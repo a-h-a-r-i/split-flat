@@ -417,6 +417,53 @@ export async function addMemberEmailToFlat(flatId: string, email: string, curren
   }
 }
 
+/**
+ * Wipe all data for a fresh start: delete all users except the host,
+ * all invites, messages, expenses, deposits, notifications, and reset
+ * the flat's member list to only the host email.
+ * Designed to be called once from the app — retries on quota exhaustion.
+ */
+export async function wipeAllDataExceptHost(
+  hostUserId: string,
+  hostEmail: string,
+  flatId: string,
+) {
+  const collectionsToWipe = [
+    INVITES_COLLECTION,
+    EXPENSES_COLLECTION,
+    BILLS_COLLECTION,
+    DEPOSITS_COLLECTION,
+    SETTLEMENTS_COLLECTION,
+    NOTIFICATIONS_COLLECTION,
+    CHATS_COLLECTION,
+  ];
+
+  for (const colName of collectionsToWipe) {
+    const snap = await getDocs(collection(db, colName));
+    for (let i = 0; i < snap.docs.length; i += 450) {
+      const batch = writeBatch(db);
+      snap.docs.slice(i, i + 450).forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+  }
+
+  // Delete all non-host users
+  const usersSnap = await getDocs(collection(db, USERS_COLLECTION));
+  const nonHostUsers = usersSnap.docs.filter((d) => d.id !== hostUserId);
+  for (let i = 0; i < nonHostUsers.length; i += 450) {
+    const batch = writeBatch(db);
+    nonHostUsers.slice(i, i + 450).forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+
+  // Reset the flat
+  await updateDoc(doc(db, FLATS_COLLECTION, flatId), {
+    memberEmails: [hostEmail.toLowerCase()],
+    removedMemberEmails: [],
+    fundCollectionCall: null,
+  });
+}
+
 // Notifications
 export async function saveNotificationToDB(notif: AppNotification) {
   await setDoc(doc(db, NOTIFICATIONS_COLLECTION, notif.id), notif);

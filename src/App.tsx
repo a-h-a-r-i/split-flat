@@ -90,7 +90,8 @@ import {
   getUserByEmailFromDB,
   deleteInvitesForEmail,
   deleteUserChatMessages,
-  deleteUserDeposits
+  deleteUserDeposits,
+  wipeAllDataExceptHost
 } from './lib/firestoreService';
 import { TopAppBar } from './components/TopAppBar';
 import { TopRoomBalanceBar } from './components/TopRoomBalanceBar';
@@ -402,10 +403,16 @@ function AppInner() {
             const latestInviteForUser = [...invites]
               .filter((i) => i.email.toLowerCase() === (u.email || '').toLowerCase())
               .sort((a, b) => (b.invitedAt || '').localeCompare(a.invitedAt || ''))[0];
+            // Also check localStorage invite-name cache (survives quota exhaustion)
+            let cachedName = '';
+            try {
+              const cache = JSON.parse(localStorage.getItem('equityhub_invite_names') || '{}');
+              cachedName = cache[(u.email || '').toLowerCase()] || '';
+            } catch {}
             const reconciledName =
-              latestInviteForUser?.name && latestInviteForUser.name.trim()
-                ? latestInviteForUser.name.trim()
-                : u.name;
+              cachedName.trim() ||
+              (latestInviteForUser?.name?.trim() || '') ||
+              u.name;
             return {
               ...u,
               name: reconciledName,
@@ -874,10 +881,11 @@ function AppInner() {
   // Invite System Handlers - Only the host/roommates can add their roommates' emails
   const handleSendInvite = (email: string, name: string, role: UserRole) => {
     const normalizedEmail = email.trim().toLowerCase();
+    const cleanName = name.trim();
     const newInvite: MemberInvite = {
       id: `inv-${Date.now()}`,
       email: normalizedEmail,
-      name: name.trim(),
+      name: cleanName,
       role,
       invitedBy: `${currentUser.name} (${currentUser.role === 'host' ? 'Host' : 'Co-Host'})`,
       invitedAt: new Date().toISOString(),
@@ -895,6 +903,15 @@ function AppInner() {
         (i) => i.email.toLowerCase() !== normalizedEmail || i.id === newInvite.id
       )
     );
+
+    // Cache invite name in localStorage so it survives a refresh even when
+    // Firestore write quota is exhausted
+    try {
+      const cacheRaw = localStorage.getItem('equityhub_invite_names') || '{}';
+      const cache = JSON.parse(cacheRaw);
+      cache[normalizedEmail] = cleanName;
+      localStorage.setItem('equityhub_invite_names', JSON.stringify(cache));
+    } catch {}
 
     setInvites((prev) => [newInvite, ...prev]);
     saveInviteToDB(newInvite).catch((err) => console.error('Save invite DB error:', err));
@@ -1058,8 +1075,39 @@ function AppInner() {
     saveNotificationToDB(notif).catch((err) => console.error('Save notif DB error:', err));
   };
 
-  const handleRemoveMember = (userId: string) => {
-    const target = users.find((u) => u.id === userId);
+  const [isWiping, setIsWiping] = useState(false);
+
+  const handleWipeAllData = async () => {
+    if (!currentUser || currentUser.role !== 'host' || !activeFlat) return;
+    setIsWiping(true);
+    try {
+      await wipeAllDataExceptHost(currentUser.id, currentUser.email, activeFlat.id);
+      // Reset local state
+      setUsers([currentUser]);
+      setMessages([]);
+      setDeposits([]);
+      setExpenses([]);
+      setBills([]);
+      setSettlements([]);
+      setNotifications([]);
+      setInvites([]);
+      setFlats((prev) =>
+        prev.map((f) =>
+          f.id === activeFlat.id
+            ? { ...f, memberEmails: [currentUser.email.toLowerCase()], removedMemberEmails: [] }
+            : f
+        )
+      );
+      // Clear localStorage invite cache
+      try { localStorage.setItem('equityhub_invite_names', '{}'); } catch {}
+    } catch (err: any) {
+      alert('Wipe failed (Firestore quota may be exhausted). Try again after midnight Pacific time.\n\n' + (err?.message || err));
+    } finally {
+      setIsWiping(false);
+    }
+  };
+
+  const handleRemoveMember = (userId: string) => {    const target = users.find((u) => u.id === userId);
     if (!target) return;
 
     // 1. Remove from local state immediately
@@ -1105,6 +1153,12 @@ function AppInner() {
     deleteInvitesForEmail(target.email).catch((err) =>
       console.error('Delete member invites error:', err)
     );
+    // Clear localStorage invite-name cache for this email
+    try {
+      const cache = JSON.parse(localStorage.getItem('equityhub_invite_names') || '{}');
+      delete cache[target.email.toLowerCase()];
+      localStorage.setItem('equityhub_invite_names', JSON.stringify(cache));
+    } catch {}
 
     const notif: AppNotification = {
       id: `notif-remove-${Date.now()}`,
@@ -1775,6 +1829,8 @@ function AppInner() {
             onUpdateUserRole={handleUpdateUserRole}
             onRemoveMember={handleRemoveMember}
             onRevokeInvite={handleRevokeInvite}
+            onWipeAllData={handleWipeAllData}
+            isWiping={isWiping}
           />
         )}
       </main>
@@ -1920,6 +1976,8 @@ function AppInner() {
         hostName={currentUser.name}
         flatName={activeFlat.name}
         onSendInvite={handleSendInvite}
+        onRemoveMember={handleRemoveMember}
+        existingMembers={flatUsers}
       />
 
       {/* Switch Flat / Apartment Modal */}

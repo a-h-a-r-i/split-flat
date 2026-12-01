@@ -60,6 +60,8 @@ interface MoreViewProps {
   onOpenDepositModal?: () => void;
   onOpenSetCollectionModal?: () => void;
   onRevokeInvite?: (id: string) => void;
+  onWipeAllData?: () => Promise<void>;
+  isWiping?: boolean;
 }
 
 export const MoreView: React.FC<MoreViewProps> = ({
@@ -85,7 +87,10 @@ export const MoreView: React.FC<MoreViewProps> = ({
   onOpenDepositModal,
   onOpenSetCollectionModal,
   onRevokeInvite,
+  onWipeAllData,
+  isWiping = false,
 }) => {
+  const [confirmWipe, setConfirmWipe] = useState(false);
   const [activeMenuTab, setActiveMenuTab] = useState<'all' | 'host_hub' | 'settlements' | 'members'>('all');
   const [showSettleModal, setShowSettleModal] = useState(false);
   const [fromUser, setFromUser] = useState(users[1]?.id || 'u2');
@@ -857,6 +862,57 @@ export const MoreView: React.FC<MoreViewProps> = ({
               </div>
             </form>
           </div>
+        </div>
+      )}
+
+      {/* ── Danger Zone: Wipe All Data (Host only) ── */}
+      {isHost && onWipeAllData && (
+        <div className="mt-6 p-4 rounded-2xl border border-rose-200 bg-rose-50 space-y-3">
+          <div className="flex items-center gap-2">
+            <span className="text-rose-600 font-bold text-[13px]">⚠️ Danger Zone</span>
+          </div>
+          <p className="text-[12px] text-rose-700">
+            Wipe all data — delete all members, chat history, expenses, deposits, and notifications. Only your host account will remain. This cannot be undone.
+          </p>
+          {!confirmWipe ? (
+            <button
+              type="button"
+              onClick={() => setConfirmWipe(true)}
+              className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[13px] font-bold cursor-pointer transition-colors"
+            >
+              Reset & Wipe All Data
+            </button>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-[12px] font-bold text-rose-800 text-center">
+                Are you absolutely sure? This deletes everything permanently.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmWipe(false)}
+                  className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-[13px] font-semibold cursor-pointer hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isWiping}
+                  onClick={async () => {
+                    await onWipeAllData();
+                    setConfirmWipe(false);
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-[13px] font-bold cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
+                >
+                  {isWiping ? (
+                    <><span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" /> Wiping…</>
+                  ) : (
+                    '🗑️ Yes, Wipe Everything'
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
